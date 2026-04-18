@@ -145,11 +145,16 @@ class MixedFeed:
         """
         feeds, n, full, keyword = parse_qs(req)
 
-        # Let app know if no feeds were given
         if len(feeds) == 0:
-            resp.append_header(
-                "X-fm-errors", '"No feeds were provided in query string  parameters."'
-            )
+            error_msg = "No feeds were provided in query string parameters."
+            resp.status = falcon.HTTP_400
+            if self.ftype == "json":
+                resp.content_type = "application/json"
+                resp.text = json.dumps({"error": error_msg})
+            else:
+                resp.content_type = "application/problem+xml"
+                resp.text = '<?xml version="1.0" encoding="utf-8"?><error><message>{}</message></error>'.format(error_msg)
+            return
 
         summ = not full
         fm = FeedMixer(
