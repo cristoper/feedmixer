@@ -105,6 +105,7 @@ class FeedMixer(object):
         sess: Optional[requests.Session] = None,
         timeout: int = DEFAULT_TIMEOUT,
         parser_cache = None,
+        keyword: Optional[str] = None,
     ) -> None:
         """
         __init__(self, title, link='', desc='', feeds=[], num_keep=3, \
@@ -129,6 +130,9 @@ class FeedMixer(object):
             timeout: the timeout for http requests in seconds.
             parser_cache: A functools.lru_cache-wrapped feedparser.parse function.
                 If None, a new lru_cache with maxsize=128 will be created for this instance.
+            keyword: Optional keyword to filter entries. Only entries whose title
+                or content_html contains this keyword (case-insensitive) will be
+                included. If None, all entries are included.
         """
         self.title = title
         self.link = link
@@ -139,6 +143,7 @@ class FeedMixer(object):
         self.prefer_summary = prefer_summary
         self.max_threads = max_threads
         self.timeout = timeout
+        self.keyword = keyword
         if parser_cache is None:
             self.cache_parser = functools.lru_cache(maxsize=128)(feedparser.parse)
         else:
@@ -292,6 +297,16 @@ class FeedMixer(object):
 
         # extract metadata into a form usable by feedgenerator
         mixed_entries = self.extract_meta(parsed_entries, self.prefer_summary)
+        
+        # filter entries by keyword if provided
+        if self.keyword:
+            keyword_lower = self.keyword.lower()
+            mixed_entries = [
+                e for e in mixed_entries
+                if keyword_lower in e.get("title", "").lower()
+                or keyword_lower in e.get("description", "").lower()
+            ]
+        
         self._mixed_entries = mixed_entries
 
     @staticmethod
