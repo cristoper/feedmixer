@@ -21,6 +21,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: An Atom feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -43,6 +44,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: An RSS feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -65,6 +67,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: A JSON feed conforming to the JSON Feed standard. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -120,6 +123,16 @@ components:
       schema:
         type: boolean
         default: false
+    keywordFilter:
+      name: keyword
+      in: query
+      description: |-
+        Optional keyword to filter entries. Only entries whose title or content_html
+        contains this keyword (case-insensitive) will be included. If not provided
+        or empty, all entries are returned.
+      required: false
+      schema:
+        type: string
 
   headers:
     X-fm-errors:

@@ -105,11 +105,12 @@ class FeedMixer(object):
         sess: Optional[requests.Session] = None,
         timeout: int = DEFAULT_TIMEOUT,
         parser_cache = None,
+        keyword: Optional[str] = None,
     ) -> None:
         """
         __init__(self, title, link='', desc='', feeds=[], num_keep=3, \
             max_thread=5, max_feeds=100,
-            sess=requests.Session(), parser_cache=None)
+            sess=requests.Session(), parser_cache=None, keyword=None)
 
         Args:
             title: the title of the generated feed
@@ -129,6 +130,9 @@ class FeedMixer(object):
             timeout: the timeout for http requests in seconds.
             parser_cache: A functools.lru_cache-wrapped feedparser.parse function.
                 If None, a new lru_cache with maxsize=128 will be created for this instance.
+            keyword: Optional keyword to filter entries. Only entries whose title
+                or content_html contains this keyword (case-insensitive) will be included.
+                If None or empty string, all entries are included.
         """
         self.title = title
         self.link = link
@@ -139,6 +143,7 @@ class FeedMixer(object):
         self.prefer_summary = prefer_summary
         self.max_threads = max_threads
         self.timeout = timeout
+        self.keyword = keyword
         if parser_cache is None:
             self.cache_parser = functools.lru_cache(maxsize=128)(feedparser.parse)
         else:
@@ -292,6 +297,18 @@ class FeedMixer(object):
 
         # extract metadata into a form usable by feedgenerator
         mixed_entries = self.extract_meta(parsed_entries, self.prefer_summary)
+        
+        # filter entries by keyword if provided
+        if self.keyword:
+            keyword_lower = self.keyword.lower()
+            filtered_entries = []
+            for entry in mixed_entries:
+                title = entry.get("title", "").lower()
+                description = entry.get("description", "").lower()
+                if keyword_lower in title or keyword_lower in description:
+                    filtered_entries.append(entry)
+            mixed_entries = filtered_entries
+        
         self._mixed_entries = mixed_entries
 
     @staticmethod
