@@ -21,6 +21,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keyword'
       responses:
         '200':
           description: An Atom feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -32,7 +33,7 @@ paths:
               schema:
                 type: string
                 format: xml
-                example: '<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">...</feed>'
+              example: '<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">...</feed>'
 
   /rss:
     get:
@@ -43,6 +44,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keyword'
       responses:
         '200':
           description: An RSS feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -54,7 +56,7 @@ paths:
               schema:
                 type: string
                 format: xml
-                example: '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>...</channel></rss>'
+              example: '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>...</channel></rss>'
 
   /json:
     get:
@@ -65,6 +67,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keyword'
       responses:
         '200':
           description: A JSON feed conforming to the JSON Feed standard. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -85,7 +88,7 @@ paths:
                 description: "json feed created by FeedMixer."
                 items:
                   - title: "Example Post"
-                    content_html": "<p>Hello, world!</p>"
+                    content_html: "<p>Hello, world!</p>"
                     url: "https://example.org/hello-world"
                     id: "https://example.org/hello-world"
                     date_published: "2020-01-23T03:32:19Z"
@@ -120,6 +123,13 @@ components:
       schema:
         type: boolean
         default: false
+    keyword:
+      name: keyword
+      in: query
+      description: Optional keyword to filter entries. Only entries whose title or content_html contains this keyword (case-insensitive) will be included. If not provided, all entries are included.
+      required: false
+      schema:
+        type: string
 
   headers:
     X-fm-errors:
