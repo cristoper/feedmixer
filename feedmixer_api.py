@@ -19,7 +19,7 @@ FeedMixer exposes three endpoints:
 - /json
 
 When sent a GET request they return an Atom, an RSS2, or a JSON feed,
-respectively. The query string of the GET request can contain two fields:
+respectively. The query string of the GET request can contain these fields:
 
 f
     A url-encoded URL of a feed (any version of Atom or RSS). To include
@@ -32,6 +32,11 @@ n
 full
     If set, prefer the full entry `content`; otherwise prefer the shorter entry
     `summary`.
+
+keyword
+    Optional keyword to filter entries. Only entries whose title or content_html
+    contains this keyword (case-insensitive) will be included. If not provided,
+    all entries are included.
 
 As an example, assuming an instance of the FeedMixer app is running on the localhost on port 8000, let's fetch the newest entry each from the following Atom and RSS feeds:
 
@@ -68,7 +73,10 @@ class CORSComponent:
         resp.set_header("Access-Control-Allow-Origin", "*")
 
 
-ParsedQS = NamedTuple("ParsedQS", [("f", List[str]), ("n", int), ("full", bool)])
+ParsedQS = NamedTuple(
+    "ParsedQS",
+    [("f", List[str]), ("n", int), ("full", bool), ("keyword", Optional[str])]
+)
 
 
 def parse_qs(req: falcon.Request) -> ParsedQS:
@@ -92,9 +100,12 @@ def parse_qs(req: falcon.Request) -> ParsedQS:
     full = qs.get("full", False)
     if not full:
         full = qs.get("FULL", False)
+    keyword = qs.get("keyword", None)
+    if keyword is None:
+        keyword = qs.get("KEYWORD", None)
     if not isinstance(feeds, list):
         feeds = [feeds]  # NOQA
-    return ParsedQS(feeds, int_n, bool(full))
+    return ParsedQS(feeds, int_n, bool(full), keyword)
 
 
 class MixedFeed:
@@ -136,7 +147,7 @@ class MixedFeed:
         """
         Falcon GET handler.
         """
-        feeds, n, full = parse_qs(req)
+        feeds, n, full, keyword = parse_qs(req)
 
         # Let app know if no feeds were given
         if len(feeds) == 0:
@@ -155,6 +166,7 @@ class MixedFeed:
             sess=self.sess,
             timeout=self.timeout,
             parser_cache=self.parser_cache,
+            keyword=keyword,
         )
 
         # dynamically find and call appropriate method based on ftype:
