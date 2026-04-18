@@ -21,6 +21,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: An Atom feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -33,6 +34,8 @@ paths:
                 type: string
                 format: xml
                 example: '<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">...</feed>'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /rss:
     get:
@@ -43,6 +46,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: An RSS feed. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -55,6 +59,8 @@ paths:
                 type: string
                 format: xml
                 example: '<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>...</channel></rss>'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /json:
     get:
@@ -65,6 +71,7 @@ paths:
         - $ref: '#/components/parameters/feedUrls'
         - $ref: '#/components/parameters/numKeep'
         - $ref: '#/components/parameters/fullContent'
+        - $ref: '#/components/parameters/keywordFilter'
       responses:
         '200':
           description: A JSON feed conforming to the JSON Feed standard. Errors fetching individual feeds are reported in the `X-fm-errors` header.
@@ -89,6 +96,8 @@ paths:
                     url: "https://example.org/hello-world"
                     id: "https://example.org/hello-world"
                     date_published: "2020-01-23T03:32:19Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
 components:
   parameters:
@@ -120,6 +129,16 @@ components:
       schema:
         type: boolean
         default: false
+    keywordFilter:
+      name: keyword
+      in: query
+      description: |-
+        Optional keyword to filter entries. Only entries whose title or content_html
+        contains this keyword (case-insensitive) will be included. If not provided
+        or empty, all entries are returned.
+      required: false
+      schema:
+        type: string
 
   headers:
     X-fm-errors:
@@ -129,3 +148,19 @@ components:
         If no feeds are provided via the 'f' parameter, it contains a JSON-encoded error string.
       schema:
         type: string
+
+  responses:
+    BadRequest:
+      description: Bad request - required parameters are missing or invalid.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "No feeds were provided in query string parameters."
+        application/problem+xml:
+          schema:
+            type: string
+            example: '<?xml version="1.0" encoding="utf-8"?><error><message>No feeds were provided in query string parameters.</message></error>'

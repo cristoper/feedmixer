@@ -68,7 +68,7 @@ class CORSComponent:
         resp.set_header("Access-Control-Allow-Origin", "*")
 
 
-ParsedQS = NamedTuple("ParsedQS", [("f", List[str]), ("n", int), ("full", bool)])
+ParsedQS = NamedTuple("ParsedQS", [("f", List[str]), ("n", int), ("full", bool), ("keyword", Optional[str])])
 
 
 def parse_qs(req: falcon.Request) -> ParsedQS:
@@ -92,9 +92,16 @@ def parse_qs(req: falcon.Request) -> ParsedQS:
     full = qs.get("full", False)
     if not full:
         full = qs.get("FULL", False)
+    keyword = qs.get("keyword", None)
+    if keyword is None:
+        keyword = qs.get("KEYWORD", None)
+    if keyword is not None and isinstance(keyword, str):
+        keyword = keyword.strip()
+        if not keyword:
+            keyword = None
     if not isinstance(feeds, list):
         feeds = [feeds]  # NOQA
-    return ParsedQS(feeds, int_n, bool(full))
+    return ParsedQS(feeds, int_n, bool(full), keyword)
 
 
 class MixedFeed:
@@ -136,13 +143,18 @@ class MixedFeed:
         """
         Falcon GET handler.
         """
-        feeds, n, full = parse_qs(req)
+        feeds, n, full, keyword = parse_qs(req)
 
-        # Let app know if no feeds were given
         if len(feeds) == 0:
-            resp.append_header(
-                "X-fm-errors", '"No feeds were provided in query string  parameters."'
-            )
+            error_msg = "No feeds were provided in query string parameters."
+            resp.status = falcon.HTTP_400
+            if self.ftype == "json":
+                resp.content_type = "application/json"
+                resp.text = json.dumps({"error": error_msg})
+            else:
+                resp.content_type = "application/problem+xml"
+                resp.text = '<?xml version="1.0" encoding="utf-8"?><error><message>{}</message></error>'.format(error_msg)
+            return
 
         summ = not full
         fm = FeedMixer(
@@ -155,6 +167,7 @@ class MixedFeed:
             sess=self.sess,
             timeout=self.timeout,
             parser_cache=self.parser_cache,
+            keyword=keyword,
         )
 
         # dynamically find and call appropriate method based on ftype:
