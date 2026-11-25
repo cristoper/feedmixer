@@ -1,7 +1,6 @@
-FROM bitnami/minideb@sha256:03d145bf50918df2acd08346c600b0688f8b16521b5ea462f6b503fe3a2f010d as install
+FROM docker.io/debian:oldstable-20261123-slim as install
 
-RUN install_packages python3-pip git
-RUN pip3 --no-cache-dir install pipenv
+RUN apt-get update && apt-get install -y python3-pip git pipenv
 ENV LANG C.UTF-8
 ENV LC_ALL C.UTF-8
 ENV PIPENV_VENV_IN_PROJECT yes
@@ -13,17 +12,17 @@ RUN pipenv run pip3 install gunicorn
 
 # build layer without git:
 # (we still need pip because newer pipenv apparently depend on it)
-FROM bitnami/minideb@sha256:03d145bf50918df2acd08346c600b0688f8b16521b5ea462f6b503fe3a2f010d
+FROM docker.io/debian:oldstable-20261123-slim
 ENV LANG C.UTF-8
 ENV LC_ALL C.UTF-8
 ENV PIPENV_VENV_IN_PROJECT yes
 
-RUN install_packages python3-pip python3-distutils
+RUN apt-get update && apt-get install -y python3-pip python3-distutils pipenv
 copy --from=install /app/ /app
-copy --from=install /usr/local/lib/python3.9/dist-packages/ /usr/local/lib/python3.9/dist-packages/
-copy --from=install /usr/local/bin/pipenv /usr/local/bin/pipenv
+copy --from=install /usr/local/lib/python3.11/dist-packages/ /usr/local/lib/python3.11/dist-packages/
 
 RUN chown nobody /app/
+RUN chmod 777 /app/
 WORKDIR /app/
 
 USER nobody
