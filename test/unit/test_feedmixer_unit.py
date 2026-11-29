@@ -1,17 +1,30 @@
 import functools
+import ipaddress
+import os
+import socket
 import unittest
+from unittest import mock
 from unittest.mock import MagicMock, call
 
 import feedparser
 import requests
 from requests.exceptions import RequestException
 
+import feedmixer
 from feedmixer import DEFAULT_TIMEOUT, FeedMixer, ParseError
 
 ATOM_PATH = "test/test_atom.xml"
 RSS_PATH = "test/test_rss2.xml"
 
 OK = 200
+
+# Stub feed URLs: public IP literals so the SSRF guard's validation passes
+# without needing DNS lookups (getaddrinfo on IP literals works offline).
+ATOM_URL = "http://93.184.216.34/atom"
+RSS_URL = "http://93.184.216.34/rss"
+FETCH_ERROR_URL = "http://93.184.216.34/fetcherror"
+PARSE_ERROR_URL = "http://93.184.216.34/parseerror"
+RFC822_RSS_URL = "http://93.184.216.34/rfc822_rss"
 
 with open(ATOM_PATH, "r") as f:
     TEST_ATOM = "".join(f.readlines())
@@ -75,29 +88,30 @@ def build_response(status=OK, etag="etag", modified="modified", max_age=None):
     return test_response
 
 
+def ok_response(text):
+    """Build a real 200 OK requests.Response with the given body text."""
+    resp = requests.Response()
+    resp.status_code = OK
+    resp.headers = {}
+    resp._content = text.encode("utf-8")
+    return resp
+
+
 def build_stub_session():
     def mock_fetch(url, **kwargs):
-        """Mimics the cache_get() method"""
-        if url == "atom":
-            resp = MagicMock()
-            resp.text = TEST_ATOM
-            return resp
-        elif url == "fetcherror":
+        """Mimics the session.get() method"""
+        if url == ATOM_URL:
+            return ok_response(TEST_ATOM)
+        elif url == FETCH_ERROR_URL:
             raise RequestException("fetch error")
-        elif url == "parseerror":
+        elif url == PARSE_ERROR_URL:
             raise ParseError("parse error")
-        elif url == "rss":
-            resp = MagicMock()
-            resp.text = TEST_RSS
-            return resp
-        elif url == "rfc822_rss":
-            resp = MagicMock()
-            resp.text = TEST_RSS_RFC822
-            return resp
+        elif url == RSS_URL:
+            return ok_response(TEST_RSS)
+        elif url == RFC822_RSS_URL:
+            return ok_response(TEST_RSS_RFC822)
         else:
-            resp = MagicMock(spec=requests.Response)
-            resp.text = url
-            return resp
+            return ok_response(url)
 
     stub_session = MagicMock(spec=requests.session())
     stub_session.get = MagicMock(side_effect=mock_fetch)
@@ -120,9 +134,11 @@ class TestMixedEntries(unittest.TestCase):
         Test with a single good URL.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=2, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=2, sess=mc)
         me = fm.mixed_entries
-        mc.get.assert_called_once_with("atom", timeout=DEFAULT_TIMEOUT)
+        mc.get.assert_called_once_with(
+            ATOM_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False
+        )
         self.assertEqual(len(me), 2)
 
     def test_memoized(self):
@@ -133,14 +149,14 @@ class TestMixedEntries(unittest.TestCase):
         test_parser_cache = functools.lru_cache(maxsize=128)(feedparser.parse)
 
         # Call 1: This should be a miss for cache_parser
-        fm = FeedMixer(feeds=["atom"], num_keep=2, sess=mc, parser_cache=test_parser_cache)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=2, sess=mc, parser_cache=test_parser_cache)
         _ = fm.mixed_entries # This triggers __fetch_entries and calls cache_parser
         hits, misses, _, _ = test_parser_cache.cache_info()
         self.assertEqual(hits, 0)
         self.assertEqual(misses, 1)
 
         # Call 2: This should be a hit for cache_parser
-        fm = FeedMixer(feeds=["atom"], num_keep=2, sess=mc, parser_cache=test_parser_cache)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=2, sess=mc, parser_cache=test_parser_cache)
         _ = fm.mixed_entries # This triggers __fetch_entries again, which calls cache_parser with the same input
         hits, misses, _, _ = test_parser_cache.cache_info()
         self.assertEqual(hits, 1)
@@ -151,15 +167,15 @@ class TestMixedEntries(unittest.TestCase):
         Test with multiple good URLs.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss", "atom"], num_keep=2, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL, ATOM_URL], num_keep=2, sess=mc)
         fm.cache_parser.cache_clear() # Clear any existing cache for this test
 
         me = fm.mixed_entries
         mc.get.assert_has_calls(
             [
-                call("atom", timeout=DEFAULT_TIMEOUT),
-                call("rss", timeout=DEFAULT_TIMEOUT),
-                call("atom", timeout=DEFAULT_TIMEOUT),
+                call(ATOM_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
+                call(RSS_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
+                call(ATOM_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
             ],
             any_order=True,
         )
@@ -170,21 +186,21 @@ class TestMixedEntries(unittest.TestCase):
         Test with a single URL which throws an exception.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["fetcherror"], num_keep=2, sess=mc)
+        fm = FeedMixer(feeds=[FETCH_ERROR_URL], num_keep=2, sess=mc)
         me = fm.mixed_entries
         self.assertEqual(len(me), 0)
-        self.assertIsInstance(fm.error_urls["fetcherror"], RequestException)
+        self.assertIsInstance(fm.error_urls[FETCH_ERROR_URL], RequestException)
 
     def test_multi_exception(self):
         """
         Test with several URLs which all throw exceptions.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["fetcherror", "parseerror"], num_keep=2, sess=mc)
+        fm = FeedMixer(feeds=[FETCH_ERROR_URL, PARSE_ERROR_URL], num_keep=2, sess=mc)
         me = fm.mixed_entries
         self.assertEqual(len(me), 0)
-        self.assertIsInstance(fm.error_urls["fetcherror"], RequestException)
-        self.assertIsInstance(fm.error_urls["parseerror"], ParseError)
+        self.assertIsInstance(fm.error_urls[FETCH_ERROR_URL], RequestException)
+        self.assertIsInstance(fm.error_urls[PARSE_ERROR_URL], ParseError)
 
     def test_multi_mixed(self):
         """
@@ -193,29 +209,31 @@ class TestMixedEntries(unittest.TestCase):
         """
         mc = build_stub_session()
         fm = FeedMixer(
-            feeds=["fetcherror", "atom", "rss", "parseerror"], num_keep=2, sess=mc
+            feeds=[FETCH_ERROR_URL, ATOM_URL, RSS_URL, PARSE_ERROR_URL],
+            num_keep=2,
+            sess=mc,
         )
         me = fm.mixed_entries
         mc.get.assert_has_calls(
             [
-                call("fetcherror", timeout=DEFAULT_TIMEOUT),
-                call("atom", timeout=DEFAULT_TIMEOUT),
-                call("rss", timeout=DEFAULT_TIMEOUT),
-                call("parseerror", timeout=DEFAULT_TIMEOUT),
+                call(FETCH_ERROR_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
+                call(ATOM_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
+                call(RSS_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
+                call(PARSE_ERROR_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False),
             ],
             any_order=True,
         )
         self.assertEqual(len(me), 4)
         self.assertEqual(len(fm.error_urls.keys()), 2)
-        self.assertIsInstance(fm.error_urls["fetcherror"], RequestException)
-        self.assertIsInstance(fm.error_urls["parseerror"], ParseError)
+        self.assertIsInstance(fm.error_urls[FETCH_ERROR_URL], RequestException)
+        self.assertIsInstance(fm.error_urls[PARSE_ERROR_URL], ParseError)
 
     def test_keep_all_neg(self):
         """
         Setting num_keep to -1 should keep all the entries.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=-1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=-1, sess=mc)
         me = fm.mixed_entries
         self.assertEqual(len(me), 12)
 
@@ -224,7 +242,7 @@ class TestMixedEntries(unittest.TestCase):
         Setting num_keep to 0 should also keep all the entries.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=0, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=0, sess=mc)
         me = fm.mixed_entries
         self.assertEqual(len(me), 12)
 
@@ -246,9 +264,11 @@ class TestMixedEntries(unittest.TestCase):
         # Now simulate fetching URL, after which the entry should have an
         # `author_name` attribute
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=1, sess=mc)
         me = fm.mixed_entries
-        mc.get.assert_called_once_with("atom", timeout=DEFAULT_TIMEOUT)
+        mc.get.assert_called_once_with(
+            ATOM_URL, timeout=DEFAULT_TIMEOUT, allow_redirects=False
+        )
         self.assertIn("author_name", me[0])
 
     def test_sort_rfc822_dates(self):
@@ -256,7 +276,7 @@ class TestMixedEntries(unittest.TestCase):
         Test that entries with RFC 822 dates are sorted correctly.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["rfc822_rss"], num_keep=3, sess=mc)
+        fm = FeedMixer(feeds=[RFC822_RSS_URL], num_keep=3, sess=mc)
         me = fm.mixed_entries
         self.assertEqual(len(me), 3)
         self.assertEqual(me[0]["title"], "Newest Entry")
@@ -271,7 +291,7 @@ class TestFeed(unittest.TestCase):
         """
         # First fetch some entries
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss"], num_keep=1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         self.assertEqual(len(fm.mixed_entries), 2)
 
         # Now clear feeds and assert that mixed_entries is also cleared
@@ -284,7 +304,7 @@ class TestFeed(unittest.TestCase):
         """
         # First fetch some entries
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss"], num_keep=2, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=2, sess=mc)
         self.assertEqual(len(fm.mixed_entries), 4)
 
         # Now clear feeds and assert that mixed_entries is also cleared
@@ -303,7 +323,7 @@ class TestAtomFeed(unittest.TestCase):
         # point.
         expected = """<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><title>Title</title><link href="" rel="alternate"/><id/><updated>2017-02-15T07:00:00Z</updated><entry><title>A Look At Bernie Sanders\' Electoral Socialism</title><link href="http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/" rel="alternate"/><published>2016-02-27T22:33:51Z</published><updated>2017-02-15T07:00:00Z</updated><author><name>A. Cynic</name><uri>http://americancynic.net</uri></author><id>tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</id><summary type="html">On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.</summary></entry><entry><title>Uber finds one allegedly stolen Waymo file on an employee’s personal device</title><link href="https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/" rel="alternate"/><updated>"""
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss"], num_keep=1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         af = fm.atom_feed()
         self.maxDiff = None
         self.assertIn(expected, af)
@@ -314,7 +334,7 @@ class TestAtomFeed(unittest.TestCase):
         """
         expected = """On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign."""
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=1, sess=mc, prefer_summary=True)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=1, sess=mc, prefer_summary=True)
         me = fm.mixed_entries[0]
         self.assertEqual(me.get("description"), expected)
 
@@ -324,7 +344,7 @@ class TestAtomFeed(unittest.TestCase):
         entry content.
         """
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom"], num_keep=1, sess=mc, prefer_summary=False)
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=1, sess=mc, prefer_summary=False)
         me = fm.mixed_entries[0]
         self.assertTrue(len(me.get("description")) > 1000)
 
@@ -336,7 +356,7 @@ class TestRSSFeed(unittest.TestCase):
         """
         expected = """<?xml version="1.0" encoding="utf-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Title</title><link/><description/><lastBuildDate>Wed, 15 Feb 2017 07:00:00 -0000</lastBuildDate><item><title>A Look At Bernie Sanders\' Electoral Socialism</title><link>http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</link><description>On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">A. Cynic</dc:creator><pubDate>Sat, 27 Feb 2016 22:33:51 -0000</pubDate><guid isPermaLink="false">tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</guid></item><item><title>Uber finds one allegedly stolen Waymo file on an employee’s personal device</title><link>https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</link><description>&lt;p&gt;Article URL: &lt;a href="https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/"&gt;https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Comments URL: &lt;a href="https://news.ycombinator.com/item?id=14044517"&gt;https://news.ycombinator.com/item?id=14044517&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Points: 336&lt;/p&gt;&lt;p&gt;# Comments: 206&lt;/p&gt;</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">folz</dc:creator><comments>https://news.ycombinator.com/item?id=14044517</comments><guid>https://news.ycombinator.com/item?id=14044517</guid><enclosure length="501" type="image/jpeg" url="image.jpg"/></item></channel></rss>"""
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss"], num_keep=1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         rf = fm.rss_feed()
         self.maxDiff = None
         self.assertEqual(expected, rf)
@@ -349,7 +369,209 @@ class TestJSONFeed(unittest.TestCase):
         """
         expected = """{"version": "https://jsonfeed.org/version/1.1", "title": "Title", "home_page_url": "", "description": "", "items": [{"title": "A Look At Bernie Sanders\' Electoral Socialism", "content_html": "On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.", "url": "http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "id": "tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "authors": [{"url": "http://americancynic.net", "name": "A. Cynic"}], "date_published": "2016-02-27T22:33:51Z", "date_modified": "2017-02-15T07:00:00Z", "_original_feed": {"feed_title": "\\u24b6merican Cynic", "feed_url": "http://americancynic.net/"}}, {"title": "Uber finds one allegedly stolen Waymo file on an employee\\u2019s personal device", "content_html": "<p>Article URL: <a href=\\"https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/\\">https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</a></p><p>Comments URL: <a href=\\"https://news.ycombinator.com/item?id=14044517\\">https://news.ycombinator.com/item?id=14044517</a></p><p>Points: 336</p><p># Comments: 206</p>", "url": "https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/", "id": "https://news.ycombinator.com/item?id=14044517", "authors": [{"name": "folz"}], "attachments": [{"url": "image.jpg", "size_in_bytes": "501", "mime_type": "image/jpeg"}], "_original_feed": {"feed_title": "Hacker News: Newest", "feed_url": "https://news.ycombinator.com/newest"}}]}"""
         mc = build_stub_session()
-        fm = FeedMixer(feeds=["atom", "rss"], num_keep=1, sess=mc)
+        fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         jf = fm.json_feed()
         self.maxDiff = None
         self.assertEqual(expected, jf)
+
+
+class TestSSRFValidation(unittest.TestCase):
+    """
+    Test the SSRF guard: only http(s) URLs that resolve to public IP
+    addresses may be fetched.
+
+    These tests are designed to work offline: IP literals are validated
+    directly (getaddrinfo on a literal needs no DNS), and hostname
+    resolution is mocked where needed.
+    """
+
+    def setUp(self):
+        # Ensure an ambient FM_ALLOW_PRIVATE_IPS in the developer's
+        # environment can't affect the tests:
+        self._env = mock.patch.dict(os.environ, {"FM_ALLOW_PRIVATE_IPS": ""})
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+
+    def test_ip_is_blocked(self):
+        """
+        Non-public IP addresses must be blocked.
+        """
+        blocked = [
+            "127.0.0.1",  # loopback
+            "10.0.0.1",  # RFC 1918
+            "172.16.0.1",  # RFC 1918
+            "192.168.1.1",  # RFC 1918
+            "169.254.169.254",  # link-local (cloud instance metadata)
+            "100.64.0.1",  # carrier-grade NAT
+            "224.0.0.1",  # multicast
+            "255.255.255.255",  # broadcast/reserved
+            "0.0.0.0",  # unspecified
+            "::1",  # IPv6 loopback
+            "fc00::1",  # IPv6 unique-local
+            "fe80::1",  # IPv6 link-local
+            "::ffff:127.0.0.1",  # IPv4-mapped IPv6 loopback
+        ]
+        for s in blocked:
+            with self.subTest(ip=s):
+                self.assertTrue(
+                    feedmixer._ip_is_blocked(ipaddress.ip_address(s)), msg=s
+                )
+
+    def test_ip_is_allowed(self):
+        """
+        Public IP addresses must be allowed.
+        """
+        allowed = ["93.184.216.34", "8.8.8.8", "2606:4700:4700::1111"]
+        for s in allowed:
+            with self.subTest(ip=s):
+                self.assertFalse(
+                    feedmixer._ip_is_blocked(ipaddress.ip_address(s)), msg=s
+                )
+
+    def test_validate_url_blocks_bad_scheme(self):
+        for url in [
+            "file:///etc/passwd",
+            "ftp://example.com/x",
+            "gopher://example.com/x",
+            "not a url",
+            "",
+        ]:
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    feedmixer._validate_url(url)
+
+    def test_validate_url_blocks_private_hosts(self):
+        for url in [
+            "http://127.0.0.1/feed",
+            "http://localhost/feed",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/feed",
+            "http://192.168.0.1/feed",
+        ]:
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    feedmixer._validate_url(url)
+
+    def test_validate_url_blocks_bad_port(self):
+        with self.assertRaises(ValueError):
+            feedmixer._validate_url("http://93.184.216.34:99999/feed")
+
+    def test_validate_url_allows_public_ip(self):
+        # IP literal: no DNS lookup required, safe to run offline.
+        feedmixer._validate_url("http://93.184.216.34/feed")
+
+    def test_validate_url_allows_public_host(self):
+        # Simulate DNS resolving a hostname to a public address so the
+        # test stays offline.
+        infos = socket.getaddrinfo("93.184.216.34", 80, proto=socket.IPPROTO_TCP)
+        with mock.patch.object(
+            feedmixer.socket, "getaddrinfo", return_value=infos
+        ):
+            feedmixer._validate_url("http://example.com/feed")
+
+    def test_validate_url_allows_private_when_flagged(self):
+        """
+        Passing allow_private=True permits hosts that resolve to private
+        addresses.
+        """
+        feedmixer._validate_url("http://127.0.0.1/feed", allow_private=True)
+        feedmixer._validate_url(
+            "http://169.254.169.254/latest/meta-data/", allow_private=True
+        )
+
+    def test_scheme_still_restricted_when_flagged(self):
+        """
+        allow_private=True only lifts the private-address restriction; the
+        http/https scheme restriction still applies.
+        """
+        with self.assertRaises(ValueError):
+            feedmixer._validate_url("file:///etc/passwd", allow_private=True)
+
+    def test_allow_private_ips_truthiness(self):
+        """
+        Test parsing of the FM_ALLOW_PRIVATE_IPS environment variable.
+        """
+        for value in ["1", "true", "TRUE", "Yes", " yes "]:
+            with self.subTest(value=value):
+                with mock.patch.dict(
+                    os.environ, {"FM_ALLOW_PRIVATE_IPS": value}
+                ):
+                    self.assertTrue(feedmixer.allow_private_ips())
+        for value in ["0", "false", "no", "", "2", "on"]:
+            with self.subTest(value=value):
+                with mock.patch.dict(
+                    os.environ, {"FM_ALLOW_PRIVATE_IPS": value}
+                ):
+                    self.assertFalse(feedmixer.allow_private_ips())
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "FM_ALLOW_PRIVATE_IPS"
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertFalse(feedmixer.allow_private_ips())
+
+    def test_fetch_honors_private_ips_env(self):
+        """
+        With FM_ALLOW_PRIVATE_IPS set, a redirect to a private address is
+        followed instead of blocked (this exercises the envar-to-flag
+        wiring in _fetch_validated).
+        """
+        sess = MagicMock(spec=requests.Session())
+        sess.get.side_effect = [
+            self._make_redirect("http://127.0.0.1/secret"),
+            ok_response("<rss/>"),
+        ]
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        with mock.patch.dict(os.environ, {"FM_ALLOW_PRIVATE_IPS": "1"}):
+            fm._fetch_validated(ATOM_URL)
+        self.assertEqual(sess.get.call_count, 2)
+        self.assertEqual(
+            sess.get.call_args_list[1][0][0], "http://127.0.0.1/secret"
+        )
+
+    def _make_redirect(self, location):
+        resp = requests.Response()
+        resp.status_code = 302
+        # update() keeps headers as a CaseInsensitiveDict, which is what
+        # makes Response.is_redirect work (plain dict assignment doesn't):
+        resp.headers.update({"Location": location})
+        return resp
+
+    def test_redirect_to_private_is_blocked(self):
+        """
+        A redirect to a private address must be blocked, even if the
+        initial URL is public.
+        """
+        sess = MagicMock(spec=requests.Session())
+        sess.get.return_value = self._make_redirect("http://127.0.0.1/secret")
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        with self.assertRaises(ValueError):
+            fm._fetch_validated(ATOM_URL)
+        # Only the initial (public) URL should have been fetched.
+        self.assertEqual(sess.get.call_count, 1)
+
+    def test_redirect_to_public_is_followed(self):
+        sess = MagicMock(spec=requests.Session())
+        redirect = self._make_redirect("/elsewhere")
+        final = ok_response("<rss/>")
+        sess.get.side_effect = [redirect, final]
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        resp = fm._fetch_validated(ATOM_URL)
+        self.assertIs(resp, final)
+        self.assertEqual(sess.get.call_count, 2)
+        self.assertEqual(
+            sess.get.call_args_list[1][0][0], "http://93.184.216.34/elsewhere"
+        )
+
+    def test_too_many_redirects(self):
+        sess = MagicMock(spec=requests.Session())
+        sess.get.return_value = self._make_redirect("/next")
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        with self.assertRaises(requests.TooManyRedirects):
+            fm._fetch_validated(ATOM_URL)
+        self.assertEqual(
+            sess.get.call_count, feedmixer.MAX_REDIRECTS + 1
+        )

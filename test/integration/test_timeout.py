@@ -1,8 +1,10 @@
 import http.server
+import os
 import socketserver
 import threading
 import time
 import unittest
+from unittest import mock
 
 from requests.exceptions import Timeout
 
@@ -61,6 +63,15 @@ class SlowRequestHandler(http.server.SimpleHTTPRequestHandler):
 class TimeoutIntegrationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # These tests exercise a *local* test server, which the SSRF guard
+        # would refuse to fetch; opt out via the same environment variable
+        # a deployment would use. The guard itself is tested in
+        # test/unit/test_feedmixer_unit.py.
+        cls._env_patcher = mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_IPS": "1"}
+        )
+        cls._env_patcher.start()
+
         cls.httpd = socketserver.TCPServer((HOST, 0), SlowRequestHandler)
         cls.port = cls.httpd.server_address[1]
         cls.server_thread = threading.Thread(target=cls.httpd.serve_forever)
@@ -69,6 +80,7 @@ class TimeoutIntegrationTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls._env_patcher.stop()
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.server_thread.join()

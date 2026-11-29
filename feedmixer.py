@@ -47,7 +47,11 @@ Interface
 import concurrent.futures
 import datetime
 import functools
+import ipaddress
 import logging
+import os
+import socket
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Protocol, Type, TypedDict, Union
 
@@ -80,6 +84,7 @@ class EntryMetadata(TypedDict, total=False):
     enclosures: List[feedgenerator.Enclosure]
     enclosure: feedgenerator.Enclosure
     unique_id_is_permalink: bool
+
 
 class FeedMixerJSONFeed(JSONFeed):
     """
@@ -122,6 +127,97 @@ class ParserCache(Protocol):
     def __call__(self, value: str) -> feedparser.util.FeedParserDict: ...
 
     def cache_info(self) -> Any: ...
+
+
+# Maximum number of redirects followed when fetching a feed.
+MAX_REDIRECTS = 10
+
+
+def _ip_is_blocked(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> bool:
+    """
+    Return True if `ip` is not safe to connect to (SSRF guard).
+
+    Blocks loopback, private (RFC 1918), link-local (including the
+    169.254/16 range used by cloud instance-metadata services),
+    carrier-grade NAT, multicast, reserved, and unspecified addresses.
+    """
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+
+
+def allow_private_ips() -> bool:
+    """
+    Return True if the ``FM_ALLOW_PRIVATE_IPS`` environment variable is set
+    to a truthy value (``1``, ``true``, or ``yes``, case-insensitive).
+
+    When allowed, the SSRF guard still restricts schemes to http/https, but
+    hosts that resolve to private addresses (loopback, RFC 1918, link-local,
+    etc.) are permitted. Useful for mixing self-hosted feeds on a private
+    network.
+    """
+    return os.environ.get("FM_ALLOW_PRIVATE_IPS", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+
+def _validate_url(url: str, allow_private: bool = False) -> None:
+    """
+    Validate that `url` is safe to fetch (SSRF protection):
+
+    - the scheme must be http or https
+    - the host must resolve (only) to globally-routable IP addresses,
+      unless `allow_private` is True
+
+    Raises `ValueError` if the URL is malformed, uses a disallowed
+    scheme, or resolves to a non-public address.
+
+    Note: this is a best-effort guard; a determined attacker who controls
+    DNS can still race the resolution (DNS rebinding). Full protection
+    would require connecting to the pinned, validated IP address.
+    """
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port  # raises ValueError on a malformed port
+    except ValueError as e:
+        raise ValueError("Invalid URL: {!r}".format(url)) from e
+
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(
+            "URL scheme {!r} is not allowed (must be http or https)".format(
+                parsed.scheme
+            )
+        )
+
+    host = parsed.hostname
+    if not host:
+        raise ValueError("URL has no host: {!r}".format(url))
+
+    if allow_private:
+        # Private addresses are permitted (e.g. to mix self-hosted feeds
+        # on a private network). The scheme restriction above still
+        # applies.
+        return
+
+    try:
+        addrinfos = socket.getaddrinfo(
+            host,
+            port or (443 if parsed.scheme == "https" else 80),
+            proto=socket.IPPROTO_TCP,
+        )
+    except socket.gaierror as e:
+        raise ValueError("Could not resolve host: {!r}".format(host)) from e
+
+    for info in addrinfos:
+        ip = ipaddress.ip_address(info[4][0])
+        if _ip_is_blocked(ip):
+            raise ValueError(
+                "Refusing to fetch {!r}: host resolves to non-public address {}".format(
+                    url, ip
+                )
+            )
 
 
 class FeedMixer(object):
@@ -260,6 +356,28 @@ class FeedMixer(object):
         """
         return self.__generate_feed(FeedMixerJSONFeed).writeString("utf-8")
 
+    def _fetch_validated(self, url: str) -> requests.Response:
+        """
+        Fetch `url` with SSRF protection: the URL and every redirect target
+        are validated (http/https only, public IP addresses only).
+
+        :raises ValueError: if a URL or redirect target is not safe to fetch.
+        :raises requests.TooManyRedirects: if more than MAX_REDIRECTS
+            redirects are encountered.
+        """
+        allow_private = allow_private_ips()
+        _validate_url(url, allow_private)
+        response = self.sess.get(url, timeout=self.timeout, allow_redirects=False)
+        for _ in range(MAX_REDIRECTS):
+            if not (response.is_redirect and response.headers.get("Location")):
+                return response
+            url = urllib.parse.urljoin(url, response.headers["Location"])
+            _validate_url(url, allow_private)
+            response = self.sess.get(url, timeout=self.timeout, allow_redirects=False)
+        raise requests.TooManyRedirects(
+            "Too many redirects while fetching {!r}".format(url)
+        )
+
     def __fetch_entries(self) -> None:
         """
         Multi-threaded fetching of the `feeds`. Keeps the `num_keep` most recent
@@ -271,7 +389,7 @@ class FeedMixer(object):
         self._error_urls = {}
 
         def fetch(url: str) -> requests.Response:
-            r = self.sess.get(url, timeout=self.timeout)
+            r = self._fetch_validated(url)
             r.raise_for_status()
             # NOTE: I tried doing the parsing here in the threads, but it was
             # actually a bit slower than doing it all serially on the main
@@ -322,7 +440,10 @@ class FeedMixer(object):
 
         # sort entries by published date (with fall back to updated date)
         parsed_entries.sort(
-            key=lambda e: e.get("published_parsed") or e.get("updated_parsed") or (0,) * 9, reverse=True
+            key=lambda e: e.get("published_parsed")
+            or e.get("updated_parsed")
+            or (0,) * 9,
+            reverse=True,
         )
 
         # extract metadata into a form usable by feedgenerator
@@ -331,7 +452,8 @@ class FeedMixer(object):
 
     @staticmethod
     def extract_meta(
-        parsed_entries: List[feedparser.util.FeedParserDict], prefer_summary: bool = True
+        parsed_entries: List[feedparser.util.FeedParserDict],
+        prefer_summary: bool = True,
     ) -> List[EntryMetadata]:
         """
         Convert a FeedParserDict object into a dict compatible with the Django
