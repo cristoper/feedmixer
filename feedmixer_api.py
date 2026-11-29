@@ -55,20 +55,29 @@ Interface
 import json
 import urllib
 import urllib.parse
-from typing import List, NamedTuple, Optional
+from typing import Any, List, NamedTuple, Optional
 
 import falcon
 import requests
 
-from feedmixer import DEFAULT_TIMEOUT, FeedMixer 
+from feedmixer import DEFAULT_TIMEOUT, FeedMixer, ParserCache 
 
 
 class CORSComponent:
-    def process_response(self, req, resp, resource, req_succeeded):
+    def process_response(
+        self,
+        req: falcon.Request,
+        resp: falcon.Response,
+        resource: Optional[object],
+        req_succeeded: bool,
+    ) -> None:
         resp.set_header("Access-Control-Allow-Origin", "*")
 
 
-ParsedQS = NamedTuple("ParsedQS", [("f", List[str]), ("n", int), ("full", bool)])
+class ParsedQS(NamedTuple):
+    f: List[str]
+    n: int
+    full: bool
 
 
 def parse_qs(req: falcon.Request) -> ParsedQS:
@@ -78,23 +87,21 @@ def parse_qs(req: falcon.Request) -> ParsedQS:
     :param req: the Falcon request from which to parse the query string.
     """
     qs = falcon.uri.parse_query_string(req.query_string)
-    feeds = qs.get("f", [])
-    if len(feeds) == 0:
-        feeds = qs.get("F", [])
-    n = qs.get("n", 0)
-    if n == 0:
-        n = qs.get("N", 0)
+    # parse_query_string returns a str for single values and a list for
+    # repeated parameters; normalize to a list:
+    feeds_raw = qs.get("f", qs.get("F", []))
+    feeds: List[str] = [feeds_raw] if isinstance(feeds_raw, str) else list(feeds_raw)
+
+    n_raw = qs.get("n", qs.get("N", 0))
+    n = n_raw if isinstance(n_raw, str) else str(n_raw)
     try:
         int_n = int(n)
     except ValueError as e:
         e.args = ("Could not parse the n parameter", *e.args)
         raise
-    full = qs.get("full", False)
-    if not full:
-        full = qs.get("FULL", False)
-    if not isinstance(feeds, list):
-        feeds = [feeds]  # NOQA
-    return ParsedQS(feeds, int_n, bool(full))
+
+    full_raw = qs.get("full", qs.get("FULL", False))
+    return ParsedQS(feeds, int_n, bool(full_raw))
 
 
 class MixedFeed:
@@ -111,9 +118,9 @@ class MixedFeed:
         ftype: str = "atom",
         title: str = "FeedMixer feed",
         desc: str = "{type} feed created by FeedMixer.",
-        sess: requests.session = requests.session(),
+        sess: requests.Session = requests.Session(),
         timeout: int = DEFAULT_TIMEOUT,
-        parser_cache = None,
+        parser_cache: Optional[ParserCache] = None,
     ) -> None:
         """
         :param ftype: one of 'atom', 'rss', or 'json'
@@ -183,12 +190,12 @@ class MixedFeed:
 
 
 def wsgi_app(
-    title="FeedMixer feed",
-    desc="{type} feed created by FeedMixer.",
-    sess: requests.session = requests.session(),
+    title: str = "FeedMixer feed",
+    desc: str = "{type} feed created by FeedMixer.",
+    sess: requests.Session = requests.Session(),
     allow_cors: bool = False,
     timeout: int = DEFAULT_TIMEOUT,
-    parser_cache = None,
+    parser_cache: Optional[ParserCache] = None,
 ) -> falcon.App:
     """
     Creates the Falcon api object (a WSGI-compliant callable)

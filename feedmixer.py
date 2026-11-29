@@ -49,7 +49,7 @@ import datetime
 import functools
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Type, TypedDict, Union
+from typing import Any, Dict, List, Optional, Protocol, Type, TypedDict, Union
 
 # https://docs.djangoproject.com/en/1.10/_modules/django/utils/feedgenerator/
 import feedgenerator
@@ -89,7 +89,9 @@ class FeedMixerJSONFeed(JSONFeed):
     extensions).
     """
 
-    def add_item_elements(self, item, handler=None):
+    def add_item_elements(
+        self, item: Dict[str, Any], handler: Any = None
+    ) -> Dict[str, Any]:
         el = super().add_item_elements(item, handler)
         ext = {}
         if item.get("feed_title"):
@@ -111,6 +113,17 @@ error_dict_t = Dict[str, FCException]
 logger = logging.getLogger(__name__)
 
 
+class ParserCache(Protocol):
+    """
+    A memoized feed parser: an lru_cache-wrapped `feedparser.parse`-like
+    callable, which also exposes `cache_info()`.
+    """
+
+    def __call__(self, value: str) -> feedparser.util.FeedParserDict: ...
+
+    def cache_info(self) -> Any: ...
+
+
 class FeedMixer(object):
     def __init__(
         self,
@@ -124,7 +137,7 @@ class FeedMixer(object):
         max_feeds: int = 100,
         sess: Optional[requests.Session] = None,
         timeout: int = DEFAULT_TIMEOUT,
-        parser_cache = None,
+        parser_cache: Optional[ParserCache] = None,
     ) -> None:
         """
         __init__(self, title, link='', desc='', feeds=[], num_keep=3, \
@@ -159,6 +172,7 @@ class FeedMixer(object):
         self.prefer_summary = prefer_summary
         self.max_threads = max_threads
         self.timeout = timeout
+        self.cache_parser: ParserCache
         if parser_cache is None:
             self.cache_parser = functools.lru_cache(maxsize=128)(feedparser.parse)
         else:
@@ -317,7 +331,7 @@ class FeedMixer(object):
 
     @staticmethod
     def extract_meta(
-        parsed_entries: List[feedparser.util.FeedParserDict], prefer_summary=True
+        parsed_entries: List[feedparser.util.FeedParserDict], prefer_summary: bool = True
     ) -> List[EntryMetadata]:
         """
         Convert a FeedParserDict object into a dict compatible with the Django

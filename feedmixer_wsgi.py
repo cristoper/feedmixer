@@ -20,6 +20,7 @@ import functools
 import logging
 import os
 import sys
+from typing import Any, Dict
 
 import cachecontrol
 import requests
@@ -68,7 +69,7 @@ PARSER_CACHE = functools.lru_cache(maxsize=CACHE_SIZE)(
 SESS = cachecontrol.CacheControl(requests.session())
 
 
-def application(environ, start_response):
+def application(environ: Dict[str, Any], start_response: Any) -> Any:
     """
     Wrap the main WSGI app to set up logging to stderr.
     """

@@ -13,7 +13,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = []
+dev = ["mypy"]
+
+[tool.mypy]
+files = ["feedmixer.py", "feedmixer_api.py", "feedmixer_wsgi.py"]
+mypy_path = "stub"
+strict = true
 
 [tool.uv]
 package = false

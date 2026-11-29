@@ -356,9 +356,13 @@ Typechecking
 
 To check types using mypy_::
 
-$ MYPYPATH=stub/ mypy --ignore-missing-imports -p feedmixer
+$ uv sync --group dev
+$ uv run mypy
 
-Not everything is stubbed out, but can be useful for catching bugs after changing `feedparser.py`
+Mypy runs in strict mode on the three main modules (configured in the
+`[tool.mypy]` section of pyproject.toml). The untyped third-party packages
+(feedparser, feedgenerator, and jsonfeed) are covered by hand-written stubs in
+the `stub/` directory; extend those stubs as needed when their APIs change.
 
 .. _mypy: http://mypy-lang.org/
 
