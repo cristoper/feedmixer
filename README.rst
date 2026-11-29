@@ -17,7 +17,7 @@ Changelog
 - v2.6.0_ For each entry from /json, the original feed's title and url are included. This makes it possible to associate mixed entries with original site. The title and url are included in a JSONFeed extension (`_original_feed`) and should have no impact on existing applications.
 - v2.5.2_ Upgrade dependencies (mainly to Falcon 4.4.0 and Python 3.13 in Dockerfile)
 - v2.5.1_ Fix regression that was preventing wsgi app from starting
-- v2.5.0_ Change logging from file to stderr. Configuration is now handled by environment variables: `FM_LOG_LEVEL <#logging>`_ for log level, `FM_ALLOW_CORS <#cors>`_ for CORS headers, `FM_TIMEOUT <#timeout>`_ for request timeouts, and `FM_CACHE_SIZE <#cache-size>`_ for the number of feed parse results to cache in memory.
+- v2.5.0_ Change logging from file to stderr. Configuration is now handled by environment variables: `FM_LOG_LEVEL <#logging>`_ for log level, `FM_ALLOW_CORS <#cors>`_ for CORS headers, `FM_TIMEOUT <#request-timeout>`_ for request timeouts, and `FM_CACHE_SIZE <#cache-size>`_ for the number of feed parse results to cache in memory.
 - v2.4.1_ Fix bug where RSS dates were potentially sorted incorrectly (d685db15_)
 - v2.4.0_ Migrate from pipenv to uv and update dependencies. `feedgenerator` now produces slightly different output including JSONFeed 1.1.
 - v2.3.2_ Update dependencies to use upstream feedparser now that the fix for `this bug <https://github.com/kurtmckee/feedparser/pull/260>`_ has been merged.
