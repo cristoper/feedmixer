@@ -1,5 +1,5 @@
 # Build stage
-FROM python:3.13.7-alpine as install
+FROM python:3.14-alpine as install
 
 # Install build dependencies, git, and pipx.
 # Some Python packages may need to be compiled from source on Alpine/musl.
@@ -22,7 +22,7 @@ RUN uv venv && \
     find /app/.venv -type d -name __pycache__ -exec rm -rf {} +
 
 # Final stage
-FROM python:3.13.7-alpine
+FROM python:3.14-alpine
 ENV LANG C.UTF-8
 ENV LC_ALL C.UTF-8
 

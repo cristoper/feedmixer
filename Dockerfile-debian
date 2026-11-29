@@ -1,5 +1,5 @@
 # FROM debian:trixie-20250811-slim as install
-FROM python:3.13.7-slim-trixie as install
+FROM python:3.14-slim-trixie as install
 
 RUN apt-get update && apt-get install -y --no-install-recommends pipx git && rm -rf /var/lib/apt/lists/*
 RUN pipx install uv
@@ -18,7 +18,7 @@ RUN uv venv && \
     find /app/.venv -type d -name __pycache__ -exec rm -rf {} +
 
 # build layer without git, pipx, or uv
-FROM python:3.13.7-slim-trixie
+FROM python:3.14-slim-trixie
 ENV LANG C.UTF-8
 ENV LC_ALL C.UTF-8
 

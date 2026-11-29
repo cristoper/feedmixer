@@ -1,12 +1,11 @@
 [project]
 name = "feedmixer"
-version = "2.3.3"
+version = "2.5.2"
 requires-python = ">=3.10"
 dependencies = [
     "feedparser",
     "feedgenerator",
-    "falcon",
-    "typing",
+    "falcon>=4,<5",
     "urllib3",
     "requests",
     "django-jsonfeed",
