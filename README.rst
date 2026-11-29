@@ -129,6 +129,7 @@ To further secure feedmixer:
 - Run in a private network (easy to do by running via Docker/podman or systemd)
 - Set lower `limits <#limits>`_
 - Use a reverse proxy or middleware to:
+
   - Require clients to authorize with a password
   - Whitelist authorized client IPs
   - Rate limit requests
