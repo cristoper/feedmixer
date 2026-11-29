@@ -226,7 +226,7 @@ $ docker build . -t feedmixer
 
 Run it in the foreground::
 
-$ docker run -p --rm 8000:8000 feedmixer
+$ docker run --rm -p 8000:8000 feedmixer
 
 You can set configuration environment variables using the ``-e`` flag:
 
