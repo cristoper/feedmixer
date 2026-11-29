@@ -10,6 +10,7 @@ Status
 Changelog
 ~~~~~~~~~
 
+- v2.6.0_ For each entry from /json, the original feed's title and url are included. This makes it possible to associate mixed entries with original site. The title and url are included in a JSONFeed extension (`_original_feed`) and should have no impact on existing applications.
 - v2.5.2_ Upgrade dependencies (mainly to Falcon 4.4.0 and Python 3.13 in Dockerfile)
 - v2.5.1_ Fix regression that was preventing wsgi app from starting
 - v2.5.0_ Change logging from file to stderr. Configuration is now handled by environment variables: `FM_LOG_LEVEL <#logging>`_ for log level, `FM_ALLOW_CORS <#cors>`_ for CORS headers, `FM_TIMEOUT <#timeout>`_ for request timeouts, and `FM_CACHE_SIZE <#cache-size>`_ for the number of feed parse results to cache in memory.
@@ -24,6 +25,7 @@ Changelog
 
 - v1.0.0_ Stable API. I'm using it in production for small personal "planet"-like feed aggregators.
 
+.. _v2.6.0: https://github.com/cristoper/feedmixer/tree/v2.6.0
 .. _v2.5.2: https://github.com/cristoper/feedmixer/tree/v2.5.2
 .. _v2.5.1: https://github.com/cristoper/feedmixer/tree/v2.5.1
 .. _v2.5.0: https://github.com/cristoper/feedmixer/tree/v2.5.0

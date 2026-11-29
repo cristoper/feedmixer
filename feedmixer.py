@@ -81,6 +81,26 @@ class EntryMetadata(TypedDict, total=False):
     enclosure: feedgenerator.Enclosure
     unique_id_is_permalink: bool
 
+class FeedMixerJSONFeed(JSONFeed):
+    """
+    A JSONFeed which includes each entry's source feed title and URL as the
+    spec-compliant '_original_feed' custom extension (JSON Feed 1.1 permits
+    custom objects whose names start with '_'; readers must ignore unknown
+    extensions).
+    """
+
+    def add_item_elements(self, item, handler=None):
+        el = super().add_item_elements(item, handler)
+        ext = {}
+        if item.get("feed_title"):
+            ext["feed_title"] = item["feed_title"]
+        if item.get("feed_link"):
+            ext["feed_url"] = item["feed_link"]
+        if ext:
+            el["_original_feed"] = ext
+        return el
+
+
 class ParseError(Exception):
     pass
 
@@ -221,9 +241,10 @@ class FeedMixer(object):
         """
         Returns:
             A JSON dict consisting of the `num_keep` most recent entries from
-            each of the `feeds`.
+            each of the `feeds`. Each item includes an '_original_feed'
+            extension with the source feed's title and URL.
         """
-        return self.__generate_feed(JSONFeed).writeString("utf-8")
+        return self.__generate_feed(FeedMixerJSONFeed).writeString("utf-8")
 
     def __fetch_entries(self) -> None:
         """
