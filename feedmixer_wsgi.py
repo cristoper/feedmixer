@@ -26,7 +26,12 @@ import cachecontrol
 import requests
 import feedparser
 
-from feedmixer import DEFAULT_MAX_FEEDS, DEFAULT_MAX_ITEMS, allow_private_ips
+from feedmixer import (
+    DEFAULT_MAX_FEEDS,
+    DEFAULT_MAX_ITEMS,
+    allow_private_ips,
+    sanitize_html_enabled,
+)
 from feedmixer_api import wsgi_app
 
 # envar configs
@@ -80,6 +85,15 @@ except ValueError:
     MAX_ITEMS = DEFAULT_MAX_ITEMS
 
 
+# HTML sanitization is on by default; FM_SANITIZE_HTML=0 disables it.
+SANITIZE_HTML = sanitize_html_enabled()
+if not SANITIZE_HTML:
+    print(
+        "feedmixer_wsgi: FM_SANITIZE_HTML is disabled; entry HTML will be served as-is.",
+        file=sys.stderr,
+    )
+
+
 # Application-wide memoized parser
 PARSER_CACHE = functools.lru_cache(maxsize=CACHE_SIZE)(
     feedparser.parse
@@ -114,6 +128,7 @@ def application(environ: Dict[str, Any], start_response: Any) -> Any:
         parser_cache=PARSER_CACHE,
         max_feeds=MAX_FEEDS,
         max_items=MAX_ITEMS,
+        sanitize_html=SANITIZE_HTML,
     )
     return api(environ, start_response)
 

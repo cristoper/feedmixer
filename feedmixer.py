@@ -58,6 +58,7 @@ from typing import Any, Dict, List, Optional, Protocol, Type, TypedDict, Union
 # https://docs.djangoproject.com/en/1.10/_modules/django/utils/feedgenerator/
 import feedgenerator
 import feedparser
+import nh3
 import requests
 from feedgenerator import Atom1Feed, Rss201rev2Feed, SyndicationFeed
 from jsonfeed import JSONFeed
@@ -169,6 +170,23 @@ def allow_private_ips() -> bool:
     )
 
 
+def sanitize_html_enabled() -> bool:
+    """
+    Return False if the ``FM_SANITIZE_HTML`` environment variable is set to a
+    falsy value (``0``, ``false``, or ``no``, case-insensitive); True
+    otherwise.
+
+    HTML sanitization of entry content is on by default. Set the variable to
+    ``0`` to serve entry HTML as-is (for clients that sanitize or trust their
+    sources).
+    """
+    return os.environ.get("FM_SANITIZE_HTML", "").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
+
+
 def _validate_url(url: str, allow_private: bool = False) -> None:
     """
     Validate that `url` is safe to fetch (SSRF protection):
@@ -241,6 +259,7 @@ class FeedMixer(object):
         sess: Optional[requests.Session] = None,
         timeout: int = DEFAULT_TIMEOUT,
         parser_cache: Optional[ParserCache] = None,
+        sanitize_html: bool = True,
     ) -> None:
         """
         __init__(self, title, link='', desc='', feeds=[], num_keep=3, \
@@ -267,6 +286,10 @@ class FeedMixer(object):
             timeout: the timeout for http requests in seconds.
             parser_cache: A functools.lru_cache-wrapped feedparser.parse function.
                 If None, a new lru_cache with maxsize=128 will be created for this instance.
+            sanitize_html: If True (the default), sanitize each entry's HTML
+                content (strip scripts, event handlers, javascript:/data: URLs,
+                etc.) to protect clients from untrusted feed content. Set to
+                False to serve the HTML as-is.
         """
         self.title = title
         self.link = link
@@ -276,6 +299,7 @@ class FeedMixer(object):
         self._feeds = feeds[:max_feeds]
         self._num_keep = num_keep
         self.prefer_summary = prefer_summary
+        self.sanitize_html = sanitize_html
         self.max_threads = max_threads
         self.timeout = timeout
         self.cache_parser: ParserCache
@@ -463,13 +487,16 @@ class FeedMixer(object):
         )
 
         # extract metadata into a form usable by feedgenerator
-        mixed_entries = self.extract_meta(parsed_entries, self.prefer_summary)
+        mixed_entries = self.extract_meta(
+            parsed_entries, self.prefer_summary, self.sanitize_html
+        )
         self._mixed_entries = mixed_entries
 
     @staticmethod
     def extract_meta(
         parsed_entries: List[feedparser.util.FeedParserDict],
         prefer_summary: bool = True,
+        sanitize_html: bool = True,
     ) -> List[EntryMetadata]:
         """
         Convert a FeedParserDict object into a dict compatible with the Django
@@ -479,6 +506,9 @@ class FeedMixer(object):
             parsed_entries: List of entries from which to extract meta data.
             prefer_summary: If True, prefer the (short) 'summary'; otherwise
                 prefer the (long) 'content'.
+            sanitize_html: If True, sanitize the entry's HTML content with
+                nh3 (strips scripts, event handlers, javascript:/data: URLs,
+                etc.) to protect clients from untrusted feed content.
         """
         mixed_entries = []  # type: List[EntryMetadata]
         for e in parsed_entries:
@@ -498,7 +528,10 @@ class FeedMixer(object):
                 content = summary or content
             else:
                 content = content or summary
-            metadata["description"] = content or ""
+            content = content or ""
+            if sanitize_html:
+                content = nh3.clean(content)
+            metadata["description"] = content
 
             if "author_detail" in e:
                 metadata["author_email"] = e["author_detail"].get("email")

@@ -404,7 +404,7 @@ class TestRSSFeed(unittest.TestCase):
         """
         Test serialization as RSS.
         """
-        expected = """<?xml version="1.0" encoding="utf-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Title</title><link/><description/><lastBuildDate>Wed, 15 Feb 2017 07:00:00 -0000</lastBuildDate><item><title>A Look At Bernie Sanders\' Electoral Socialism</title><link>http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</link><description>On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">A. Cynic</dc:creator><pubDate>Sat, 27 Feb 2016 22:33:51 -0000</pubDate><guid isPermaLink="false">tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</guid></item><item><title>Uber finds one allegedly stolen Waymo file on an employee’s personal device</title><link>https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</link><description>&lt;p&gt;Article URL: &lt;a href="https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/"&gt;https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Comments URL: &lt;a href="https://news.ycombinator.com/item?id=14044517"&gt;https://news.ycombinator.com/item?id=14044517&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Points: 336&lt;/p&gt;&lt;p&gt;# Comments: 206&lt;/p&gt;</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">folz</dc:creator><comments>https://news.ycombinator.com/item?id=14044517</comments><guid>https://news.ycombinator.com/item?id=14044517</guid><enclosure length="501" type="image/jpeg" url="image.jpg"/></item></channel></rss>"""
+        expected = """<?xml version="1.0" encoding="utf-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Title</title><link/><description/><lastBuildDate>Wed, 15 Feb 2017 07:00:00 -0000</lastBuildDate><item><title>A Look At Bernie Sanders\' Electoral Socialism</title><link>http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</link><description>On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">A. Cynic</dc:creator><pubDate>Sat, 27 Feb 2016 22:33:51 -0000</pubDate><guid isPermaLink="false">tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/</guid></item><item><title>Uber finds one allegedly stolen Waymo file on an employee’s personal device</title><link>https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</link><description>&lt;p&gt;Article URL: &lt;a href="https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/" rel="noopener noreferrer"&gt;https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Comments URL: &lt;a href="https://news.ycombinator.com/item?id=14044517" rel="noopener noreferrer"&gt;https://news.ycombinator.com/item?id=14044517&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Points: 336&lt;/p&gt;&lt;p&gt;# Comments: 206&lt;/p&gt;</description><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">folz</dc:creator><comments>https://news.ycombinator.com/item?id=14044517</comments><guid>https://news.ycombinator.com/item?id=14044517</guid><enclosure length="501" type="image/jpeg" url="image.jpg"/></item></channel></rss>"""
         mc = build_stub_session()
         fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         rf = fm.rss_feed()
@@ -417,7 +417,7 @@ class TestJSONFeed(unittest.TestCase):
         """
         Test serialization as JSON.
         """
-        expected = """{"version": "https://jsonfeed.org/version/1.1", "title": "Title", "home_page_url": "", "description": "", "items": [{"title": "A Look At Bernie Sanders\' Electoral Socialism", "content_html": "On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.", "url": "http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "id": "tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "authors": [{"url": "http://americancynic.net", "name": "A. Cynic"}], "date_published": "2016-02-27T22:33:51Z", "date_modified": "2017-02-15T07:00:00Z", "_original_feed": {"feed_title": "\\u24b6merican Cynic", "feed_url": "http://americancynic.net/"}}, {"title": "Uber finds one allegedly stolen Waymo file on an employee\\u2019s personal device", "content_html": "<p>Article URL: <a href=\\"https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/\\">https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</a></p><p>Comments URL: <a href=\\"https://news.ycombinator.com/item?id=14044517\\">https://news.ycombinator.com/item?id=14044517</a></p><p>Points: 336</p><p># Comments: 206</p>", "url": "https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/", "id": "https://news.ycombinator.com/item?id=14044517", "authors": [{"name": "folz"}], "attachments": [{"url": "image.jpg", "size_in_bytes": "501", "mime_type": "image/jpeg"}], "_original_feed": {"feed_title": "Hacker News: Newest", "feed_url": "https://news.ycombinator.com/newest"}}]}"""
+        expected = """{"version": "https://jsonfeed.org/version/1.1", "title": "Title", "home_page_url": "", "description": "", "items": [{"title": "A Look At Bernie Sanders\' Electoral Socialism", "content_html": "On the difference between democratic socialism and social democracy, the future of capitalism, and the socialist response to the Bernie Sanders presidential campaign.", "url": "http://americancynic.net/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "id": "tag:americancynic.net,2016-02-27:/log/2016/2/27/a_look_at_bernie_sanders_electoral_socialism/", "authors": [{"url": "http://americancynic.net", "name": "A. Cynic"}], "date_published": "2016-02-27T22:33:51Z", "date_modified": "2017-02-15T07:00:00Z", "_original_feed": {"feed_title": "\\u24b6merican Cynic", "feed_url": "http://americancynic.net/"}}, {"title": "Uber finds one allegedly stolen Waymo file on an employee\\u2019s personal device", "content_html": "<p>Article URL: <a href=\\"https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/\\" rel=\\"noopener noreferrer\\">https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/</a></p><p>Comments URL: <a href=\\"https://news.ycombinator.com/item?id=14044517\\" rel=\\"noopener noreferrer\\">https://news.ycombinator.com/item?id=14044517</a></p><p>Points: 336</p><p># Comments: 206</p>", "url": "https://techcrunch.com/2017/04/05/uber-finds-one-allegedly-stolen-waymo-file-on-an-employees-personal-device/", "id": "https://news.ycombinator.com/item?id=14044517", "authors": [{"name": "folz"}], "attachments": [{"url": "image.jpg", "size_in_bytes": "501", "mime_type": "image/jpeg"}], "_original_feed": {"feed_title": "Hacker News: Newest", "feed_url": "https://news.ycombinator.com/newest"}}]}"""
         mc = build_stub_session()
         fm = FeedMixer(feeds=[ATOM_URL, RSS_URL], num_keep=1, sess=mc)
         jf = fm.json_feed()
@@ -625,3 +625,61 @@ class TestSSRFValidation(unittest.TestCase):
         self.assertEqual(
             sess.get.call_count, feedmixer.MAX_REDIRECTS + 1
         )
+
+
+class TestHTMLSanitization(unittest.TestCase):
+    """
+    Test that untrusted entry HTML is sanitized to prevent XSS, and that the
+    behavior can be disabled.
+    """
+
+    def test_sanitized_by_default(self):
+        entries = [{
+            "title": "t",
+            "link": "http://93.184.216.34/a",
+            "id": "1",
+            "feed_link": "http://93.184.216.34/feed",
+            "feed_title": "F",
+            "published_parsed": (2020, 1, 1, 0, 0, 0),
+            "summary": (
+                "<p>hi</p>"
+                "<script>alert(1)</script>"
+                "<img src=x onerror=alert(2)>"
+                '<a href="javascript:alert(3)">xss</a>'
+            ),
+        }]
+        meta = FeedMixer.extract_meta(entries)
+        desc = meta[0]["description"]
+        self.assertNotIn("<script>", desc)
+        self.assertNotIn("alert(1)", desc)
+        self.assertNotIn("onerror", desc)
+        self.assertNotIn("javascript:", desc)
+        # Legitimate content survives
+        self.assertIn("<p>hi</p>", desc)
+
+    def test_sanitization_can_be_disabled(self):
+        entries = [{
+            "title": "t",
+            "link": "http://93.184.216.34/a",
+            "id": "1",
+            "feed_link": "http://93.184.216.34/feed",
+            "feed_title": "F",
+            "published_parsed": (2020, 1, 1, 0, 0, 0),
+            "summary": "<script>alert(1)</script>ok",
+        }]
+        # Default: sanitized
+        self.assertNotIn("<script>", FeedMixer.extract_meta(entries)[0]["description"])
+        # Disabled: served as-is
+        raw = FeedMixer.extract_meta(entries, sanitize_html=False)[0]["description"]
+        self.assertIn("<script>", raw)
+
+    def test_env_var_disables_sanitization(self):
+        self.assertTrue(feedmixer.sanitize_html_enabled())
+        with mock.patch.dict(os.environ, {"FM_SANITIZE_HTML": "0"}):
+            self.assertFalse(feedmixer.sanitize_html_enabled())
+        with mock.patch.dict(os.environ, {"FM_SANITIZE_HTML": "false"}):
+            self.assertFalse(feedmixer.sanitize_html_enabled())
+        with mock.patch.dict(os.environ, {"FM_SANITIZE_HTML": ""}):
+            self.assertTrue(feedmixer.sanitize_html_enabled())
+        with mock.patch.dict(os.environ, {"FM_SANITIZE_HTML": "1"}):
+            self.assertTrue(feedmixer.sanitize_html_enabled())

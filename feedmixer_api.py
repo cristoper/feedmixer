@@ -129,6 +129,7 @@ class MixedFeed:
         parser_cache: Optional[ParserCache] = None,
         max_feeds: int = DEFAULT_MAX_FEEDS,
         max_items: int = DEFAULT_MAX_ITEMS,
+        sanitize_html: bool = True,
     ) -> None:
         """
         :param ftype: one of 'atom', 'rss', or 'json'
@@ -140,6 +141,8 @@ class MixedFeed:
         :param parser_cache: A functools.lru_cache-wrapped feedparser.parse function for application-wide caching.
         :param max_feeds: the maximum number of feeds to fetch per request.
         :param max_items: the maximum number of entries to keep from each feed.
+        :param sanitize_html: if True, sanitize entry HTML content to protect
+            clients from untrusted feed content.
         """
         super().__init__()
         self.ftype = ftype
@@ -150,6 +153,7 @@ class MixedFeed:
         self.parser_cache = parser_cache
         self.max_feeds = max_feeds
         self.max_items = max_items
+        self.sanitize_html = sanitize_html
 
     def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
         """
@@ -176,6 +180,7 @@ class MixedFeed:
             parser_cache=self.parser_cache,
             max_feeds=self.max_feeds,
             max_items=self.max_items,
+            sanitize_html=self.sanitize_html,
         )
 
         # dynamically find and call appropriate method based on ftype:
@@ -212,6 +217,7 @@ def wsgi_app(
     parser_cache: Optional[ParserCache] = None,
     max_feeds: int = DEFAULT_MAX_FEEDS,
     max_items: int = DEFAULT_MAX_ITEMS,
+    sanitize_html: bool = True,
 ) -> falcon.App:
     """
     Creates the Falcon api object (a WSGI-compliant callable)
@@ -221,14 +227,17 @@ def wsgi_app(
     atom = MixedFeed(
         ftype="atom", title=title, desc=desc, sess=sess, timeout=timeout,
         parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+        sanitize_html=sanitize_html,
     )
     rss = MixedFeed(
         ftype="rss", title=title, desc=desc, sess=sess, timeout=timeout,
         parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+        sanitize_html=sanitize_html,
     )
     jsn = MixedFeed(
         ftype="json", title=title, desc=desc, sess=sess, timeout=timeout,
         parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+        sanitize_html=sanitize_html,
     )
 
     middleware = []

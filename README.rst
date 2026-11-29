@@ -10,6 +10,7 @@ Status
 Changelog
 ~~~~~~~~~
 
+- v2.7.1_ Sanitize each entry's HTML content by default to strip scripts, event handlers, and ``javascript:``/``data:`` URLs (disable with `FM_SANITIZE_HTML <#html-sanitization>`_). This protects clients who render HTML from XSS attacks. New dependency on `nh3 <https://github.com/messense/nh3>`_.
 - v2.7.0_ Security-hardening release:
 
   - SSRF protection: only fetch from public IP addresses by default (allow private IPs with `FM_ALLOW_PRIVATE_IPS <#private-addresses-ssrf-guard>`_)
@@ -30,6 +31,7 @@ Changelog
 
 - v1.0.0_ Stable API. I'm using it in production for small personal "planet"-like feed aggregators.
 
+.. _v2.7.1: https://github.com/cristoper/feedmixer/tree/v2.7.1
 .. _v2.7.0: https://github.com/cristoper/feedmixer/tree/v2.7.0
 .. _v2.6.0: https://github.com/cristoper/feedmixer/tree/v2.6.0
 .. _v2.5.2: https://github.com/cristoper/feedmixer/tree/v2.5.2
@@ -274,6 +276,10 @@ Inherent to the design of the feedmixer API, that is the fact that it allows cli
   (`FM_MAX_ITEMS <#limits>`_, default ``100``). Note that the *download size*
   of an individual feed is still unbounded, so a reverse proxy that limits
   response sizes provides an additional layer of protection.
+- Cross-Site Scripting (XSS): a compromised or malicious feed could embed
+  scripts, event handlers, or ``javascript:`` URLs in an entry that get rendered
+  in a client's page. To mitigate this, feedmixer sanitizes each entry's HTML
+  by default (`FM_SANITIZE_HTML <#html-sanitization>`_) before serving it.
 
 To further secure feedmixer:
 
@@ -387,6 +393,28 @@ To protect against denial-of-service, two per-request limits apply:
 .. code-block:: bash
 
    $ FM_MAX_FEEDS=20 FM_MAX_ITEMS=50 gunicorn feedmixer_wsgi
+
+
+HTML Sanitization
+~~~~~~~~~~~~~~~~~
+
+Entry content comes from third-party feeds, which are not fully trusted. By
+default, feedmixer sanitizes each entry's HTML (using `nh3`_, Python bindings
+to the Ammonia_ sanitizer) before serving it. This strips ``<script>``,
+``<iframe>``, ``<style>`` tags, all event-handler attributes (``onclick``,
+``onerror``, ...), and ``javascript:``/``data:`` URLs, while keeping normal
+markup such as ``<p>``, ``<a>``, ``<img>``, and ``<b>``. Links are also given
+``rel="noopener noreferrer"`` to prevent tab-nabbing.
+
+If your feeds are trusted and you want to serve the HTML as-is, set the
+``FM_SANITIZE_HTML`` environment variable to ``0`` (or ``false`` or ``no``):
+
+.. code-block:: bash
+
+   $ FM_SANITIZE_HTML=0 gunicorn feedmixer_wsgi
+
+.. _nh3: https://pypi.org/project/nh3/
+.. _Ammonia: https://github.com/Coderline/ammonia
 
 
 Troubleshooting
