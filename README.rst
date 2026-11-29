@@ -11,6 +11,7 @@ Changelog
 ~~~~~~~~~
 
 - v2.7.0_ Security-hardening release:
+
   - SSRF protection: only fetch from public IP addresses by default (allow private IPs with `FM_ALLOW_PRIVATE_IPS <#private-addresses-ssrf-guard>`_)
   - DoS protection: limit the number of feeds fetched per request to 100 and the number of entries kept per feed to 100 by default (override with `FM_MAX_FEEDS <#limits>`_ and `FM_MAX_ITEMS <#limits>`_)
   - See `Security <#security>`_ below
