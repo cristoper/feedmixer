@@ -10,6 +10,10 @@ Status
 Changelog
 ~~~~~~~~~
 
+- v2.7.0_ Security-hardening release:
+  - SSRF protection: only fetch from public IP addresses by default (allow private IPs with `FM_ALLOW_PRIVATE_IPS <#private-addresses-ssrf-guard>`_)
+  - DoS protection: limit the number of feeds fetched per request to 100 and the number of entries kept per feed to 100 by default (override with `FM_MAX_FEEDS <#limits>`_ and `FM_MAX_ITEMS <#limits>`_)
+  - See `Security <#security>`_ below
 - v2.6.0_ For each entry from /json, the original feed's title and url are included. This makes it possible to associate mixed entries with original site. The title and url are included in a JSONFeed extension (`_original_feed`) and should have no impact on existing applications.
 - v2.5.2_ Upgrade dependencies (mainly to Falcon 4.4.0 and Python 3.13 in Dockerfile)
 - v2.5.1_ Fix regression that was preventing wsgi app from starting
@@ -25,6 +29,7 @@ Changelog
 
 - v1.0.0_ Stable API. I'm using it in production for small personal "planet"-like feed aggregators.
 
+.. _v2.7.0: https://github.com/cristoper/feedmixer/tree/v2.7.0
 .. _v2.6.0: https://github.com/cristoper/feedmixer/tree/v2.6.0
 .. _v2.5.2: https://github.com/cristoper/feedmixer/tree/v2.5.2
 .. _v2.5.1: https://github.com/cristoper/feedmixer/tree/v2.5.1
@@ -90,15 +95,42 @@ Included WSGI app
 
 Non-features
 ------------
-FeedMixer does not (yet?) do any resource restriction itself:
+FeedMixer does not (yet?) do any access control itself:
 
 - Authorization
 - Rate limiting
 
-To protect your installation either configure a front-end http proxy to take
-care of your required restrictions (Nginx is a good choice), or/and use
-suitable WSGI middleware.
+It does, however, protect against SSRF and basic denial-of-service by default
+(see `Security <#security>`_). To add access control, either configure a
+front-end http proxy to take care of your required restrictions (Nginx is a
+good choice), or/and use suitable WSGI middleware.
 
+Security
+--------
+Inherent to the design of the feedmixer API, that is the fact that it allows clients to specify which feeds it fetches rather than using a server-side config, are some security weaknesses:
+
+- Server-Side Request Forging: an attacker could try to trick a feedmixer
+  instance into fetching internal resources. feedmixer only returns resources
+  it can parse as a feed, so using it as a direct SSRF vector is unlikely, but
+  to prevent SSRF attempts, v2.7.0 onward (unless `FM_ALLOW_PRIVATE_IPS` is
+  set) will not fetch from non-global IP addresses (including domains and
+  redirects that resolve to private IPs).
+- Denial of Service: an attacker can supply many large feeds to consume the
+  resources of the server running feedmixer. To mitigate this, feedmixer limits
+  the number of feeds fetched per request (`FM_MAX_FEEDS
+  <#limits>`_, default ``100``) and the number of entries kept from each feed
+  (`FM_MAX_ITEMS <#limits>`_, default ``100``). Note that the *download size*
+  of an individual feed is still unbounded, so a reverse proxy that limits
+  response sizes provides an additional layer of protection.
+
+To further secure feedmixer:
+
+- Run in a private network (easy to do by running via Docker/podman or systemd)
+- Set lower `limits <#limits>`_
+- Use a reverse proxy or middleware to:
+  - Require clients to authorize with a password
+  - Whitelist authorized client IPs
+  - Rate limit requests
 
 Installation
 ------------
@@ -317,6 +349,42 @@ integer, and the default is ``128``.
 .. code-block:: bash
 
    $ FM_CACHE_SIZE=256 gunicorn feedmixer_wsgi
+
+
+Private Addresses (SSRF Guard)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default, feedmixer only fetches feed URLs that use the ``http`` or ``https``
+scheme and that resolve to public (globally routable) IP addresses. This
+prevents the service from being abused to probe internal networks (server-side
+request forgery, or SSRF), including cloud instance-metadata endpoints.
+
+If you need to mix self-hosted feeds on a private network (for example, feeds
+served from ``localhost`` or a LAN), set the ``FM_ALLOW_PRIVATE_IPS``
+environment variable to ``1`` (or ``true`` or ``yes``) when launching the
+server:
+
+.. code-block:: bash
+
+   $ FM_ALLOW_PRIVATE_IPS=1 gunicorn feedmixer_wsgi
+
+The scheme restriction (http/https only) still applies.
+
+
+Limits
+~~~~~~
+
+To protect against denial-of-service, two per-request limits apply:
+
+- ``FM_MAX_FEEDS`` — the maximum number of feeds to fetch per request
+  (default ``100``). Extra feed URLs in the query string are ignored.
+- ``FM_MAX_ITEMS`` — the maximum number of entries to keep from each
+  feed (default ``100``). This also caps requests that ask for all
+  entries (``n=0``) or for more entries than the limit.
+
+.. code-block:: bash
+
+   $ FM_MAX_FEEDS=20 FM_MAX_ITEMS=50 gunicorn feedmixer_wsgi
 
 
 Troubleshooting
