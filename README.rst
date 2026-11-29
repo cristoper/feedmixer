@@ -106,34 +106,6 @@ It does, however, protect against SSRF and basic denial-of-service by default
 front-end http proxy to take care of your required restrictions (Nginx is a
 good choice), or/and use suitable WSGI middleware.
 
-Security
---------
-Inherent to the design of the feedmixer API, that is the fact that it allows clients to specify which feeds it fetches rather than using a server-side config, are some security weaknesses:
-
-- Server-Side Request Forging: an attacker could try to trick a feedmixer
-  instance into fetching internal resources. feedmixer only returns resources
-  it can parse as a feed, so using it as a direct SSRF vector is unlikely, but
-  to prevent SSRF attempts, v2.7.0 onward (unless `FM_ALLOW_PRIVATE_IPS` is
-  set) will not fetch from non-global IP addresses (including domains and
-  redirects that resolve to private IPs).
-- Denial of Service: an attacker can supply many large feeds to consume the
-  resources of the server running feedmixer. To mitigate this, feedmixer limits
-  the number of feeds fetched per request (`FM_MAX_FEEDS
-  <#limits>`_, default ``100``) and the number of entries kept from each feed
-  (`FM_MAX_ITEMS <#limits>`_, default ``100``). Note that the *download size*
-  of an individual feed is still unbounded, so a reverse proxy that limits
-  response sizes provides an additional layer of protection.
-
-To further secure feedmixer:
-
-- Run in a private network (easy to do by running via Docker/podman or systemd)
-- Set lower `limits <#limits>`_
-- Use a reverse proxy or middleware to:
-
-  - Require clients to authorize with a password
-  - Whitelist authorized client IPs
-  - Rate limit requests
-
 Installation
 ------------
 
@@ -284,6 +256,34 @@ alpine Dockerfile):
 
 $ docker build . -t feedmixer-debian -f Dockerfile-debian
 $ docker run --rm -p 8000:8000 feedmixer-debian
+
+Security
+--------
+Inherent to the design of the feedmixer API, that is the fact that it allows clients to specify which feeds it fetches rather than using a server-side config, are some security weaknesses:
+
+- Server-Side Request Forging: an attacker could try to trick a feedmixer
+  instance into fetching internal resources. feedmixer only returns resources
+  it can parse as a feed, so using it as a direct SSRF vector is unlikely, but
+  to prevent SSRF attempts, v2.7.0 onward (unless `FM_ALLOW_PRIVATE_IPS` is
+  set) will not fetch from non-global IP addresses (including domains and
+  redirects that resolve to private IPs).
+- Denial of Service: an attacker can supply many large feeds to consume the
+  resources of the server running feedmixer. To mitigate this, feedmixer limits
+  the number of feeds fetched per request (`FM_MAX_FEEDS
+  <#limits>`_, default ``100``) and the number of entries kept from each feed
+  (`FM_MAX_ITEMS <#limits>`_, default ``100``). Note that the *download size*
+  of an individual feed is still unbounded, so a reverse proxy that limits
+  response sizes provides an additional layer of protection.
+
+To further secure feedmixer:
+
+- Run in a private network (easy to do by running via Docker/podman or systemd)
+- Set lower `limits <#limits>`_
+- Use a reverse proxy or middleware to:
+
+  - Require clients to authorize with a password
+  - Whitelist authorized client IPs
+  - Rate limit requests
 
 Configure
 ---------
