@@ -60,7 +60,13 @@ from typing import Any, List, NamedTuple, Optional
 import falcon
 import requests
 
-from feedmixer import DEFAULT_TIMEOUT, FeedMixer, ParserCache 
+from feedmixer import (
+    DEFAULT_MAX_FEEDS,
+    DEFAULT_MAX_ITEMS,
+    DEFAULT_TIMEOUT,
+    FeedMixer,
+    ParserCache,
+)
 
 
 class CORSComponent:
@@ -121,6 +127,8 @@ class MixedFeed:
         sess: requests.Session = requests.Session(),
         timeout: int = DEFAULT_TIMEOUT,
         parser_cache: Optional[ParserCache] = None,
+        max_feeds: int = DEFAULT_MAX_FEEDS,
+        max_items: int = DEFAULT_MAX_ITEMS,
     ) -> None:
         """
         :param ftype: one of 'atom', 'rss', or 'json'
@@ -130,6 +138,8 @@ class MixedFeed:
         :param sess: the requests.session object to use for making http GET requests.
         :param timeout: the timeout for http requests in seconds.
         :param parser_cache: A functools.lru_cache-wrapped feedparser.parse function for application-wide caching.
+        :param max_feeds: the maximum number of feeds to fetch per request.
+        :param max_items: the maximum number of entries to keep from each feed.
         """
         super().__init__()
         self.ftype = ftype
@@ -138,6 +148,8 @@ class MixedFeed:
         self.sess = sess
         self.timeout = timeout
         self.parser_cache = parser_cache
+        self.max_feeds = max_feeds
+        self.max_items = max_items
 
     def on_get(self, req: falcon.Request, resp: falcon.Response) -> None:
         """
@@ -162,6 +174,8 @@ class MixedFeed:
             sess=self.sess,
             timeout=self.timeout,
             parser_cache=self.parser_cache,
+            max_feeds=self.max_feeds,
+            max_items=self.max_items,
         )
 
         # dynamically find and call appropriate method based on ftype:
@@ -196,15 +210,26 @@ def wsgi_app(
     allow_cors: bool = False,
     timeout: int = DEFAULT_TIMEOUT,
     parser_cache: Optional[ParserCache] = None,
+    max_feeds: int = DEFAULT_MAX_FEEDS,
+    max_items: int = DEFAULT_MAX_ITEMS,
 ) -> falcon.App:
     """
     Creates the Falcon api object (a WSGI-compliant callable)
 
     See `FeedMixer` docstring for parameter descriptions.
     """
-    atom = MixedFeed(ftype="atom", title=title, desc=desc, sess=sess, timeout=timeout, parser_cache=parser_cache)
-    rss = MixedFeed(ftype="rss", title=title, desc=desc, sess=sess, timeout=timeout, parser_cache=parser_cache)
-    jsn = MixedFeed(ftype="json", title=title, desc=desc, sess=sess, timeout=timeout, parser_cache=parser_cache)
+    atom = MixedFeed(
+        ftype="atom", title=title, desc=desc, sess=sess, timeout=timeout,
+        parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+    )
+    rss = MixedFeed(
+        ftype="rss", title=title, desc=desc, sess=sess, timeout=timeout,
+        parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+    )
+    jsn = MixedFeed(
+        ftype="json", title=title, desc=desc, sess=sess, timeout=timeout,
+        parser_cache=parser_cache, max_feeds=max_feeds, max_items=max_items,
+    )
 
     middleware = []
     if allow_cors:

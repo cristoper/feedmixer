@@ -95,7 +95,7 @@ components:
     feedUrls:
       name: f
       in: query
-      description: URL of a feed to include. Can be specified multiple times for multiple feeds.
+      description: URL of a feed to include. Can be specified multiple times for multiple feeds. By default only the first 100 are used (configurable via the `FM_MAX_FEEDS` environment variable).
       required: false
       schema:
         type: array
@@ -107,7 +107,7 @@ components:
     numKeep:
       name: n
       in: query
-      description: The number of entries to keep from each feed. A value of `0` keeps all entries.
+      description: The number of entries to keep from each feed. A value of `0` keeps all entries, up to the server's per-feed limit (100 by default, configurable via the `FM_MAX_ITEMS` environment variable).
       required: false
       schema:
         type: integer

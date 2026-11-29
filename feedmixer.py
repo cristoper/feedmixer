@@ -132,6 +132,12 @@ class ParserCache(Protocol):
 # Maximum number of redirects followed when fetching a feed.
 MAX_REDIRECTS = 10
 
+# DoS-protection defaults: the maximum number of feeds to fetch per mixed
+# feed, and the maximum number of entries to keep from each feed (applies
+# even when num_keep is 0/negative, i.e. "keep all").
+DEFAULT_MAX_FEEDS = 100
+DEFAULT_MAX_ITEMS = 100
+
 
 def _ip_is_blocked(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> bool:
     """
@@ -230,14 +236,15 @@ class FeedMixer(object):
         num_keep: int = 3,
         prefer_summary: bool = True,
         max_threads: int = 10,
-        max_feeds: int = 100,
+        max_feeds: int = DEFAULT_MAX_FEEDS,
+        max_items: int = DEFAULT_MAX_ITEMS,
         sess: Optional[requests.Session] = None,
         timeout: int = DEFAULT_TIMEOUT,
         parser_cache: Optional[ParserCache] = None,
     ) -> None:
         """
         __init__(self, title, link='', desc='', feeds=[], num_keep=3, \
-            max_thread=5, max_feeds=100,
+            max_thread=5, max_feeds=100, max_items=100,
             sess=requests.Session(), parser_cache=None)
 
         Args:
@@ -251,6 +258,8 @@ class FeedMixer(object):
             max_threads: the maximum number of threads to spin up while fetching
             feeds
             max_feeds: the maximum number of feeds to fetch
+            max_items: the maximum number of entries to keep from each feed,
+                even when num_keep asks for more (or for all)
             sess: the requests.session object to use for making http GET
                 requests. You can pass in a session object that caches results (see
                 the cachecontrol package) or sets custom headers, etc. If not
@@ -263,6 +272,7 @@ class FeedMixer(object):
         self.link = link
         self.desc = desc
         self.max_feeds = max_feeds
+        self.max_items = max_items
         self._feeds = feeds[:max_feeds]
         self._num_keep = num_keep
         self.prefer_summary = prefer_summary
@@ -416,10 +426,16 @@ class FeedMixer(object):
                             "Parse error: {}".format(f.get("bozo_exception"))
                         )
 
-                    if self._num_keep < 1:
-                        newest = f.entries
-                    else:
-                        newest = f.entries[0 : self._num_keep]
+                    # Cap the number of entries kept from each feed (DoS
+                    # protection): num_keep <= 0 means "keep all", which is
+                    # limited to max_items, and an explicit num_keep is also
+                    # capped at max_items.
+                    keep = (
+                        self.max_items
+                        if self._num_keep < 1
+                        else min(self._num_keep, self.max_items)
+                    )
+                    newest = f.entries[0:keep]
 
                     for e in newest:
                         e["feed_link"] = f.feed.link

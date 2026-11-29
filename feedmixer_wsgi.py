@@ -26,6 +26,7 @@ import cachecontrol
 import requests
 import feedparser
 
+from feedmixer import DEFAULT_MAX_FEEDS, DEFAULT_MAX_ITEMS, allow_private_ips
 from feedmixer_api import wsgi_app
 
 # envar configs
@@ -57,6 +58,26 @@ except ValueError:
         file=sys.stderr,
     )
     CACHE_SIZE = 128
+
+
+try:
+    MAX_FEEDS = int(os.environ.get("FM_MAX_FEEDS", str(DEFAULT_MAX_FEEDS)))
+except ValueError:
+    print(
+        f"feedmixer_wsgi: Invalid max feeds value '{os.environ.get('FM_MAX_FEEDS')}'. Defaulting to {DEFAULT_MAX_FEEDS}.",
+        file=sys.stderr,
+    )
+    MAX_FEEDS = DEFAULT_MAX_FEEDS
+
+
+try:
+    MAX_ITEMS = int(os.environ.get("FM_MAX_ITEMS", str(DEFAULT_MAX_ITEMS)))
+except ValueError:
+    print(
+        f"feedmixer_wsgi: Invalid max items value '{os.environ.get('FM_MAX_ITEMS')}'. Defaulting to {DEFAULT_MAX_ITEMS}.",
+        file=sys.stderr,
+    )
+    MAX_ITEMS = DEFAULT_MAX_ITEMS
 
 
 # Application-wide memoized parser
@@ -91,6 +112,8 @@ def application(environ: Dict[str, Any], start_response: Any) -> Any:
         allow_cors=ALLOW_CORS,
         timeout=TIMEOUT,
         parser_cache=PARSER_CACHE,
+        max_feeds=MAX_FEEDS,
+        max_items=MAX_ITEMS,
     )
     return api(environ, start_response)
 

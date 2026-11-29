@@ -271,6 +271,56 @@ class TestMixedEntries(unittest.TestCase):
         )
         self.assertIn("author_name", me[0])
 
+    def test_max_feeds_limit(self):
+        """
+        More feeds than max_feeds are truncated (and only max_feeds are
+        fetched).
+        """
+        mc = build_stub_session()
+        feeds = [ATOM_URL, RSS_URL] * 3  # 6 feeds
+        fm = FeedMixer(feeds=feeds, num_keep=1, sess=mc, max_feeds=2)
+        self.assertEqual(len(fm.feeds), 2)
+        me = fm.mixed_entries
+        self.assertEqual(mc.get.call_count, 2)
+        self.assertEqual(len(me), 2)
+
+    def test_max_feeds_default(self):
+        """
+        The default max_feeds is 100.
+        """
+        mc = build_stub_session()
+        fm = FeedMixer(feeds=[ATOM_URL] * 150, sess=mc)
+        self.assertEqual(len(fm.feeds), 100)
+
+    def test_max_items_caps_keep_all(self):
+        """
+        num_keep=0 ("keep all") is capped at max_items.
+        """
+        mc = build_stub_session()
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=0, sess=mc, max_items=2)
+        me = fm.mixed_entries
+        self.assertEqual(len(me), 2)
+
+    def test_max_items_caps_explicit_num_keep(self):
+        """
+        An explicit num_keep greater than max_items is also capped.
+        """
+        mc = build_stub_session()
+        fm = FeedMixer(
+            feeds=[ATOM_URL], num_keep=50, sess=mc, max_items=3
+        )
+        me = fm.mixed_entries
+        self.assertEqual(len(me), 3)
+
+    def test_num_keep_below_max_items(self):
+        """
+        A num_keep below max_items is honored as-is.
+        """
+        mc = build_stub_session()
+        fm = FeedMixer(feeds=[ATOM_URL], num_keep=2, sess=mc, max_items=100)
+        me = fm.mixed_entries
+        self.assertEqual(len(me), 2)
+
     def test_sort_rfc822_dates(self):
         """
         Test that entries with RFC 822 dates are sorted correctly.
