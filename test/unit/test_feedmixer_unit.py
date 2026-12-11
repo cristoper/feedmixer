@@ -563,6 +563,74 @@ class TestSSRFValidation(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertFalse(feedmixer.allow_private_ips())
 
+    def test_allowed_ports_default_is_all(self):
+        """
+        With no FM_ALLOWED_PORTS set, all ports are allowed (backwards
+        compatibility).
+        """
+        with mock.patch.dict(os.environ, {"FM_ALLOWED_PORTS": ""}):
+            self.assertIsNone(feedmixer.allowed_ports())
+        env = {
+            k: v for k, v in os.environ.items() if k != "FM_ALLOWED_PORTS"
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertIsNone(feedmixer.allowed_ports())
+        # Non-standard port passes when unrestricted:
+        feedmixer._validate_url("http://93.184.216.34:8080/feed")
+
+    def test_allowed_ports_parsing(self):
+        with mock.patch.dict(os.environ, {"FM_ALLOWED_PORTS": "80, 443"}):
+            self.assertEqual(
+                feedmixer.allowed_ports(), frozenset({80, 443})
+            )
+        for bad in ["abc", "0", "70000", "-1"]:
+            with self.subTest(value=bad):
+                with mock.patch.dict(
+                    os.environ, {"FM_ALLOWED_PORTS": bad}
+                ):
+                    with self.assertRaises(ValueError):
+                        feedmixer.allowed_ports()
+
+    def test_validate_url_blocks_disallowed_port(self):
+        with mock.patch.dict(os.environ, {"FM_ALLOWED_PORTS": "80,443"}):
+            feedmixer._validate_url("http://93.184.216.34/feed")
+            feedmixer._validate_url("https://93.184.216.34/feed")
+            for url in [
+                "http://93.184.216.34:8080/feed",
+                "http://93.184.216.34:22/feed",
+                "https://93.184.216.34:8443/feed",
+            ]:
+                with self.subTest(url=url):
+                    with self.assertRaises(ValueError):
+                        feedmixer._validate_url(url)
+
+    def test_validate_url_port_check_applies_to_excluded_hosts(self):
+        """
+        The port restriction also applies to hosts exempted from the
+        private-address guard.
+        """
+        with mock.patch.dict(
+            os.environ,
+            {"FM_ALLOWED_PORTS": "80,443", "FM_ALLOW_PRIVATE_HOSTS": "haven"},
+        ):
+            feedmixer._validate_url("http://haven/feed")
+            with self.assertRaises(ValueError):
+                feedmixer._validate_url("http://haven:6379/feed")
+
+    def test_fetch_blocks_disallowed_port_redirect(self):
+        """
+        A redirect to a disallowed port is blocked when FM_ALLOWED_PORTS is set.
+        """
+        sess = MagicMock(spec=requests.Session())
+        sess.get.side_effect = [
+            self._make_redirect("http://93.184.216.34:8080/feed"),
+        ]
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        with mock.patch.dict(os.environ, {"FM_ALLOWED_PORTS": "80,443"}):
+            with self.assertRaises(ValueError):
+                fm._fetch_validated(ATOM_URL)
+        self.assertEqual(sess.get.call_count, 1)
+
     def test_allow_private_hosts_parsing(self):
         """
         Test parsing of the FM_ALLOW_PRIVATE_HOSTS environment variable:

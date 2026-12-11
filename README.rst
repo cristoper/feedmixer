@@ -10,7 +10,7 @@ Status
 Changelog
 ~~~~~~~~~
 
-- v2.7.2_ Allow excluding some domains/hosts from SSRF protection wtih `FM_ALLOW_PRIVATE_HOSTS`. This allows fetching feeds from sites hosted on same server as feedmixer, for example, without allowing feedmixer to reach other internal addresses.
+- v2.7.2_ More security options: Restrict destination ports with `FM_ALLOWED_PORTS` and allow reaching specific local hosts with `FM_ALLOW_PRIVATE_HOSTS` (so that you can fetch from a website hosted on the same server as feedmixer without exposing all local hosts, for example). See `Security <#security>`_ below.
 - v2.7.1_ Sanitize each entry's HTML content by default to strip scripts, event handlers, and ``javascript:``/``data:`` URLs (disable with `FM_SANITIZE_HTML <#html-sanitization>`_). This protects clients who render HTML from XSS attacks. New dependency on `nh3 <https://github.com/messense/nh3>`_.
 - v2.7.0_ Security-hardening release:
 
@@ -390,6 +390,20 @@ match any subdomain and the bare domain:
 .. code-block:: bash
 
    $ FM_ALLOW_PRIVATE_HOSTS=site.internal,*.lan.example.org gunicorn feedmixer_wsgi
+
+You can also restrict which ports feed URLs (and redirect targets) may use via
+``FM_ALLOWED_PORTS``, a comma-separated list of port numbers. By default all
+ports are allowed (for backwards compatibility); setting it to ``80,443`` is
+recommended for hardening, since it prevents the service from being used to
+probe services listening on non-standard ports (for example databases on
+commonly-targeted ports):
+
+.. code-block:: bash
+
+   $ FM_ALLOWED_PORTS=80,443 gunicorn feedmixer_wsgi
+
+The restriction applies to feed URLs, redirect targets, and hosts listed in
+``FM_ALLOW_PRIVATE_HOSTS`` alike.
 
 
 Limits

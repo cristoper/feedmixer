@@ -181,6 +181,41 @@ def allow_private_ips() -> bool:
     )
 
 
+def allowed_ports() -> Optional[FrozenSet[int]]:
+    """
+    Return the set of ports that feed URLs (and redirect targets) may use, as
+    configured by the ``FM_ALLOWED_PORTS`` environment variable, or None if
+    no restriction is configured (all ports allowed; the default, for
+    backwards compatibility).
+
+    The variable is a comma-separated list of port numbers, e.g.
+    ``80,443``. URLs without an explicit port are checked against the
+    effective port (80 for http, 443 for https). Setting it is recommended
+    for hardening, since it prevents SSRF probes against internal services
+    listening on non-standard ports.
+    """
+    raw = os.environ.get("FM_ALLOWED_PORTS", "").strip()
+    if not raw:
+        return None
+    ports: Set[int] = set()
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            port = int(entry)
+        except ValueError:
+            raise ValueError(
+                "Invalid port {!r} in FM_ALLOWED_PORTS".format(entry)
+            )
+        if not 1 <= port <= 65535:
+            raise ValueError(
+                "Port {} out of range in FM_ALLOWED_PORTS".format(port)
+            )
+        ports.add(port)
+    return frozenset(ports) if ports else None
+
+
 def allow_private_hosts() -> FrozenSet[str]:
     """
     Return the set of host names allowed to use non-public IP addresses, as
@@ -270,6 +305,15 @@ def _validate_url(url: str, allow_private: bool = False) -> None:
             )
         )
 
+    effective_port = port or (443 if parsed.scheme == "https" else 80)
+    allowed = allowed_ports()
+    if allowed is not None and effective_port not in allowed:
+        raise ValueError(
+            "URL port {} is not allowed (FM_ALLOWED_PORTS: {})".format(
+                effective_port, sorted(allowed)
+            )
+        )
+
     host = parsed.hostname
     if not host:
         raise ValueError("URL has no host: {!r}".format(url))
@@ -286,7 +330,7 @@ def _validate_url(url: str, allow_private: bool = False) -> None:
     try:
         addrinfos = socket.getaddrinfo(
             host,
-            port or (443 if parsed.scheme == "https" else 80),
+            effective_port,
             proto=socket.IPPROTO_TCP,
         )
     except socket.gaierror as e:
