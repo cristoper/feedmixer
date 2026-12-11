@@ -53,7 +53,18 @@ import os
 import socket
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional, Protocol, Type, TypedDict, Union
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    List,
+    Optional,
+    Protocol,
+    Set,
+    Type,
+    TypedDict,
+    Union,
+)
 
 # https://docs.djangoproject.com/en/1.10/_modules/django/utils/feedgenerator/
 import feedgenerator
@@ -170,6 +181,50 @@ def allow_private_ips() -> bool:
     )
 
 
+def allow_private_hosts() -> FrozenSet[str]:
+    """
+    Return the set of host names allowed to use non-public IP addresses, as
+    configured by the ``FM_ALLOW_PRIVATE_HOSTS`` environment variable.
+
+    The variable is a comma-separated list of host names or IP addresses, e.g.
+    ``haven.internal,feeds.example.org``. Entries starting with ``*.`` are
+    treated as wildcards matching any subdomain *and* the bare domain (e.g.
+    ``*.example.org`` matches ``a.example.org`` and ``example.org``).
+    Matching is case-insensitive.
+
+    Only listed hosts are exempted from the private-address restriction of
+    the SSRF guard; all other URLs are still restricted to public IP
+    addresses. Note that this exemption applies only to fetching: entry HTML
+    from these hosts is still sanitized like any other feed content. Useful
+    when specific feeds are served from private addresses (e.g. via
+    /etc/hosts entries) without disabling the guard globally.
+    """
+    raw = os.environ.get("FM_ALLOW_PRIVATE_HOSTS", "")
+    hosts: Set[str] = set()
+    for entry in raw.split(","):
+        entry = entry.strip().lower().rstrip(".")
+        if entry:
+            hosts.add(entry)
+    return frozenset(hosts)
+
+
+def _host_excluded_from_ssrf_guard(host: str, excluded: FrozenSet[str]) -> bool:
+    """
+    Return True if `host` (lowercase) matches an entry in the `excluded` set
+    returned by `allow_private_hosts`, either exactly or via a ``*.domain``
+    wildcard entry.
+    """
+    host = host.lower().rstrip(".")
+    for entry in excluded:
+        if entry.startswith("*."):
+            domain = entry[2:]
+            if host == domain or host.endswith("." + domain):
+                return True
+        elif host == entry:
+            return True
+    return False
+
+
 def sanitize_html_enabled() -> bool:
     """
     Return False if the ``FM_SANITIZE_HTML`` environment variable is set to a
@@ -223,6 +278,9 @@ def _validate_url(url: str, allow_private: bool = False) -> None:
         # Private addresses are permitted (e.g. to mix self-hosted feeds
         # on a private network). The scheme restriction above still
         # applies.
+        return
+
+    if _host_excluded_from_ssrf_guard(host, allow_private_hosts()):
         return
 
     try:

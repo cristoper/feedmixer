@@ -563,6 +563,124 @@ class TestSSRFValidation(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertFalse(feedmixer.allow_private_ips())
 
+    def test_allow_private_hosts_parsing(self):
+        """
+        Test parsing of the FM_ALLOW_PRIVATE_HOSTS environment variable:
+        comma-separated, case-insensitive, whitespace tolerated.
+        """
+        with mock.patch.dict(
+            os.environ,
+            {"FM_ALLOW_PRIVATE_HOSTS": "Haven.Internal, feeds.example.org "},
+        ):
+            self.assertEqual(
+                feedmixer.allow_private_hosts(),
+                frozenset({"haven.internal", "feeds.example.org"}),
+            )
+        with mock.patch.dict(os.environ, {"FM_ALLOW_PRIVATE_HOSTS": ""}):
+            self.assertEqual(feedmixer.allow_private_hosts(), frozenset())
+        env = {
+            k: v for k, v in os.environ.items() if k != "FM_ALLOW_PRIVATE_HOSTS"
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(feedmixer.allow_private_hosts(), frozenset())
+
+    def test_host_excluded_from_ssrf_guard_matching(self):
+        excluded = frozenset({"haven.internal", "*.example.org", "192.168.1.5"})
+        allowed = [
+            "haven.internal",
+            "HAVEN.INTERNAL",
+            "example.org",  # wildcard also matches the bare domain
+            "a.example.org",
+            "192.168.1.5",
+        ]
+        for host in allowed:
+            with self.subTest(host=host):
+                self.assertTrue(
+                    feedmixer._host_excluded_from_ssrf_guard(host, excluded),
+                    msg=host,
+                )
+        blocked = [
+            "nothaven.internal",
+            "example.org.evil.tld",  # suffix, not subdomain
+            "sub.example.org.evil.tld",
+            "evil-example.org",
+            "192.168.1.6",
+            "example.com",
+        ]
+        for host in blocked:
+            with self.subTest(host=host):
+                self.assertFalse(
+                    feedmixer._host_excluded_from_ssrf_guard(host, excluded),
+                    msg=host,
+                )
+
+    def test_validate_url_allows_excluded_host_on_private_ip(self):
+        """
+        A host listed in FM_ALLOW_PRIVATE_HOSTS may resolve to a private
+        address, while other hosts still blocked.
+        """
+        # IP literal in the allow list: no DNS lookup needed.
+        with mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_HOSTS": "192.168.1.5"}
+        ):
+            feedmixer._validate_url("http://192.168.1.5/feed")
+        # Hostname resolving to a private address via /etc/hosts-style entry.
+        private_infos = socket.getaddrinfo(
+            "127.0.0.1", 80, proto=socket.IPPROTO_TCP
+        )
+        with mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_HOSTS": "myhaven.homenet"}
+        ):
+            with mock.patch.object(
+                feedmixer.socket, "getaddrinfo", return_value=private_infos
+            ):
+                feedmixer._validate_url("http://myhaven.homenet/feed")
+        # Not listed: still blocked.
+        with mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_HOSTS": "myhaven.homenet"}
+        ):
+            with self.assertRaises(ValueError):
+                feedmixer._validate_url("http://otherhost.homenet/feed")
+
+    def test_excluded_host_scheme_still_restricted(self):
+        """
+        The http/https scheme restriction applies even to excluded hosts.
+        """
+        with mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_HOSTS": "haven.internal"}
+        ):
+            with self.assertRaises(ValueError):
+                feedmixer._validate_url("file:///etc/passwd")
+
+    def test_fetch_honors_private_hosts_env(self):
+        """
+        A redirect to a private address of an excluded host is followed;
+        a redirect to a private address of a non-excluded host is blocked.
+        """
+        sess = MagicMock(spec=requests.Session())
+        sess.get.side_effect = [
+            self._make_redirect("http://192.168.1.5/secret"),
+            ok_response("<rss/>"),
+        ]
+        fm = FeedMixer(feeds=[ATOM_URL], sess=sess)
+        with mock.patch.dict(
+            os.environ, {"FM_ALLOW_PRIVATE_HOSTS": "192.168.1.5"}
+        ):
+            fm._fetch_validated(ATOM_URL)
+        self.assertEqual(sess.get.call_count, 2)
+        self.assertEqual(
+            sess.get.call_args_list[1][0][0], "http://192.168.1.5/secret"
+        )
+
+        sess2 = MagicMock(spec=requests.Session())
+        sess2.get.side_effect = [
+            self._make_redirect("http://192.168.1.5/secret"),
+        ]
+        fm2 = FeedMixer(feeds=[ATOM_URL], sess=sess2)
+        with mock.patch.dict(os.environ, {"FM_ALLOW_PRIVATE_HOSTS": ""}):
+            with self.assertRaises(ValueError):
+                fm2._fetch_validated(ATOM_URL)
+
     def test_fetch_honors_private_ips_env(self):
         """
         With FM_ALLOW_PRIVATE_IPS set, a redirect to a private address is

@@ -10,6 +10,7 @@ Status
 Changelog
 ~~~~~~~~~
 
+- v2.7.2_ Allow excluding some domains/hosts from SSRF protection wtih `FM_ALLOW_PRIVATE_HOSTS`. This allows fetching feeds from sites hosted on same server as feedmixer, for example, without allowing feedmixer to reach other internal addresses.
 - v2.7.1_ Sanitize each entry's HTML content by default to strip scripts, event handlers, and ``javascript:``/``data:`` URLs (disable with `FM_SANITIZE_HTML <#html-sanitization>`_). This protects clients who render HTML from XSS attacks. New dependency on `nh3 <https://github.com/messense/nh3>`_.
 - v2.7.0_ Security-hardening release:
 
@@ -31,6 +32,7 @@ Changelog
 
 - v1.0.0_ Stable API. I'm using it in production for small personal "planet"-like feed aggregators.
 
+.. _v2.7.2: https://github.com/cristoper/feedmixer/tree/v2.7.2
 .. _v2.7.1: https://github.com/cristoper/feedmixer/tree/v2.7.1
 .. _v2.7.0: https://github.com/cristoper/feedmixer/tree/v2.7.0
 .. _v2.6.0: https://github.com/cristoper/feedmixer/tree/v2.6.0
@@ -377,6 +379,17 @@ server:
    $ FM_ALLOW_PRIVATE_IPS=1 gunicorn feedmixer_wsgi
 
 The scheme restriction (http/https only) still applies.
+
+If only *some* of your feeds are served from private addresses (for example,
+sites on the same server aliased to local IPs via ``/etc/hosts``), set
+``FM_ALLOW_PRIVATE_HOSTS`` to a comma-separated list of host names (or IP
+addresses) to exempt just those hosts from the private-address restriction,
+leaving the guard in place for everything else. Entries starting with ``*.``
+match any subdomain and the bare domain:
+
+.. code-block:: bash
+
+   $ FM_ALLOW_PRIVATE_HOSTS=site.internal,*.lan.example.org gunicorn feedmixer_wsgi
 
 
 Limits
